@@ -1,7 +1,7 @@
 import { N, nodePos, nearestNode, pathTo } from '../world/roadGraph.js';
+import { Driver } from './driver.js';
 
 const MAX_UNITS = 8;
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Wanted level 0-5 and the police cars hunting the player.
 export class Police {
@@ -60,7 +60,7 @@ export class Police {
 
   _enlist(car) {
     car.ai = null; car.driver = 'cop'; car.siren = true; car.police = true;
-    this.units.push({ car, path: [], repath: 0, stuck: 0, reverse: 0, skill: this.rng.range(0.85, 1.05) });
+    this.units.push({ car, path: [], repath: 0, driver: new Driver(car), skill: this.rng.range(0.85, 1.05) });
   }
 
   // target: {x,z} player position; playerCar: vehicle or null. Returns 'busted' when arrested.
@@ -112,21 +112,7 @@ export class Police {
       while (u.path.length && Math.hypot(nodePos(...u.path[0]).x - car.pos.x, nodePos(...u.path[0]).z - car.pos.z) < 11) u.path.shift();
       if (u.path.length) goal = nodePos(...u.path[0]);
     }
-    const gx = goal.x - car.pos.x, gz = goal.z - car.pos.z, gd = Math.hypot(gx, gz);
-    const diff = wrap(Math.atan2(gx, gz) - car.heading);
-    const sp = car.speed;
-    let throttle = 1, brake = 0, steer = Math.max(-1, Math.min(1, diff * 2.2));
-    // ease off for sharp corners and when about to reach a stationary player
-    if (Math.abs(diff) > 0.7 && sp > 11) { throttle = 0; brake = 0.7; }
     const pSp = playerCar ? Math.abs(playerCar.speed) : 0;
-    if (direct && dist < 9 && pSp < 3) { throttle = 0; brake = sp > 1 ? 1 : 0; }
-    const vmax = car.spec.maxSpeed * u.skill * (0.7 + this.level * 0.06);
-    if (sp > vmax) throttle = 0;
-    // unstick: reverse with opposite lock
-    if (u.reverse > 0) { u.reverse -= dt; throttle = 0; brake = 1; steer = -Math.sign(diff || 1); }
-    else if (throttle > 0 && Math.abs(sp) < 1) { if ((u.stuck += dt) > 1.4) { u.reverse = 1.3; u.stuck = 0; } }
-    else u.stuck = 0;
-    if (gd < 3 && !direct) throttle = 0.5;
-    car.update(dt, { throttle, brake, steer, handbrake: 0 }, this.col);
+    u.driver.drive(dt, goal, this.col, { vmax: car.spec.maxSpeed * u.skill * (0.7 + this.level * 0.06), stop: direct && pSp < 3 });
   }
 }

@@ -33,3 +33,12 @@ export function createCharacter(colors = null) {
   };
   return { root, mixer, actions, play, head: root.getObjectByName('Head') };
 }
+
+// Recolour a character's clothing in place (materials are cloned once per character).
+export function applyOutfit(root, colors) {
+  root.traverse((o) => {
+    if (!o.isMesh || !colors[o.material.name]) return;
+    if (!o.userData.ownMat) { o.material = o.material.clone(); o.userData.ownMat = true; }
+    o.material.color.set(colors[o.material.name]);
+  });
+}

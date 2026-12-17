@@ -24,6 +24,9 @@ import { TrafficLights } from './world/trafficLights.js';
 import { Traffic } from './ai/traffic.js';
 import { Pedestrians } from './ai/pedestrians.js';
 import { Police } from './ai/police.js';
+import { Economy } from './gameplay/economy.js';
+import { Missions } from './gameplay/missions.js';
+import { ShopUI } from './ui/shop.js';
 
 const SPAWN = new THREE.Vector3(10, CURB, 30);
 const START_MONEY = 500;
@@ -81,12 +84,17 @@ const lights = new TrafficLights(scene, city.col);
 const traffic = new Traffic({ cars, lights, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar });
 const police = new Police({ cars, col: city.col, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar, hud });
 const peds = new Pedestrians(scene, rng, (ped) => police.crime('ped', 1, ped));
+const shop = new ShopUI();
+const money = { get: () => state.money, add: (n) => { state.money = Math.max(0, state.money + n); } };
+const gameCtx = { scene, player, cars, spawnCar: (t, x, z, h, c) => spawnCar(t, x, z, h, c), removeCar, dropCar: (c) => dropCar(c), hud, shop, env, money, police, peds, col: city.col, save: () => saveGame() };
 const headlight = new THREE.SpotLight(0xfff1d6, 0, 70, 0.5, 0.45, 1.2);
 scene.add(headlight, headlight.target);
 
 // ---------- game state ----------
 const state = { mode: 'menu', money: START_MONEY, time: 0, deadTimer: 0, lastHurt: 99, settings: Save.readSettings() };
-window.__game = { player, cars, rig, env, state, input, col: city.col, traffic, peds, police, lights }; // debugging handle
+const economy = new Economy(gameCtx);
+const missions = new Missions(gameCtx);
+window.__game = { player, cars, rig, env, state, input, col: city.col, traffic, peds, police, lights, economy, missions, shop, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
 
 function applyQuality() {
   const q = QUALITY[state.settings.quality];
@@ -143,6 +151,17 @@ function enterCar(car) {
   hud.toast(`${car.spec.police ? 'Вы угнали полицейскую машину' : 'Вы в машине'}: <b>${car.spec.name}</b>`, 2.5);
 }
 
+// Leave a car regardless of speed (scripted: garages, fence, missions).
+function dropCar(car) {
+  if (player.vehicle !== car) return;
+  car.vel.set(0, 0);
+  car.driver = null; player.vehicle = null;
+  player.pos.copy(car.exitPoint());
+  city.col.resolveCircle(player.pos, 0.4, 0);
+  player.vel.set(0, 0, 0); player.facing = car.heading; player.mesh.visible = true;
+  headlight.intensity = 0;
+}
+
 function exitCar() {
   const car = player.vehicle;
   if (!car) return;
@@ -164,7 +183,9 @@ function snapshot() {
   return {
     money: state.money, health: player.health, time: env.time, weather: env.weather, camMode: rig.mode,
     pos: [player.pos.x, player.pos.y, player.pos.z], facing: player.facing,
-    car: car ? { type: car.type, color: car.color, x: car.pos.x, z: car.pos.z, h: car.heading } : null,
+    car: car && !car.owned ? { type: car.type, color: car.color, x: car.pos.x, z: car.pos.z, h: car.heading } : null,
+    driving: car?.owned ? [car.pos.x, car.pos.z] : null,
+    economy: economy.serialize(), missions: missions.serialize(),
   };
 }
 
@@ -181,6 +202,9 @@ function restore(s) {
   player.facing = s.facing ?? 0;
   rig.yaw = player.facing;
   player.vel.set(0, 0, 0);
+  economy.load(s.economy);
+  missions.load(s.missions);
+  if (s.driving) { const c = cars.find((c) => c.owned && Math.hypot(c.pos.x - s.driving[0], c.pos.z - s.driving[1]) < 1); if (c) enterCar(c); }
   if (s.car && CAR_TYPES[s.car.type]) {
     let car = cars.find((c) => c.type === s.car.type && Math.hypot(c.pos.x - s.car.x, c.pos.z - s.car.z) < 3);
     if (!car) car = spawnCar(s.car.type, s.car.x, s.car.z, s.car.h, s.car.color);
@@ -190,6 +214,11 @@ function restore(s) {
 }
 
 // ---------- menu ----------
+function saveGame() { Save.writeSave(snapshot()); hud.el.load.disabled = false; }
+function openShopMode() { state.mode = 'shop'; document.exitPointerLock?.(); }
+function closeShop() { shop.close(); }
+shop.onCloseDefault = () => { if (state.mode === 'shop') startPlaying(); };
+
 function startPlaying() {
   state.mode = 'playing';
   hud.hideMenu();
@@ -202,10 +231,11 @@ function pause() {
 }
 hud.bindMenu({
   play: () => {
-    if (state.mode === 'menu') hud.toast('Добро пожаловать в <b>NOVOGRAD</b>.<br>Рядом припаркованы машины: подойдите и нажмите <b>F</b>.<br>Зелёные пачки денег на карте: <b>E</b>.', 9);
+    if (state.mode === 'menu') hud.toast('Добро пожаловать в <b>NOVOGRAD</b>.<br>Рядом припаркованы машины: подойдите и нажмите <b>F</b>.<br>Работа ждёт у Марата в Промзоне — жёлтая <b>М</b> на карте.<br>Зелёные пачки денег: <b>E</b>.', 10);
     startPlaying();
   },
-  save: () => { Save.writeSave(snapshot()); hud.note('Игра сохранена'); hud.el.load.disabled = false; },
+  save: () => { saveGame(); hud.note('Игра сохранена'); },
+  abort: () => { if (missions.active) { missions.fail('Миссия прервана'); hud.note('Миссия прервана'); } else hud.note('Нет активной миссии'); },
   load: () => {
     const s = Save.readSave();
     if (!s) { hud.note('Сохранение не найдено'); return; }
@@ -220,7 +250,7 @@ hud.bindMenu({
     applyQuality();
   },
   newgame: () => {
-    restore({ money: START_MONEY, health: 100, time: 10, pos: SPAWN.toArray(), facing: 0 });
+    restore({ money: START_MONEY, health: 100, time: 10, pos: SPAWN.toArray(), facing: 0, economy: {}, missions: {} });
     hud.toast('Новая игра', 2);
     startPlaying();
   },
@@ -228,6 +258,7 @@ hud.bindMenu({
 hud.showMenu(false, Save.hasSave());
 document.addEventListener('pointerlockchange', () => { if (!input.locked) pause(); });
 addEventListener('keydown', (e) => {
+  if (shop.open) { if (e.code === 'Escape' || e.code === 'KeyE') closeShop(); return; }
   if (e.code !== 'Escape') return;
   if (state.mode === 'playing') { pause(); document.exitPointerLock?.(); } else if (state.mode === 'paused') startPlaying();
 });
@@ -257,21 +288,25 @@ function updatePlaying(dt) {
   } else {
     player.update(dt, input, rig.viewYaw, city.col, cars);
     if (input.hit('KeyF')) { const c = nearestCar(); if (c) enterCar(c); }
-    if (input.hit('KeyE')) {
-      const p = pickups.nearest(player.pos);
-      if (p) { const amt = pickups.collect(p); state.money += amt; hud.toast(`Найдено <b>$${amt}</b>`, 2); }
-    }
+  }
+  const eHit = input.hit('KeyE');
+  const actPrompt = missions.update(dt, state.time, eHit) || economy.update(dt, state.time, eHit && !missions.active);
+  if (shop.open) { openShopMode(); return; }
+  if (eHit && !player.vehicle && !actPrompt) {
+    const p = pickups.nearest(player.pos);
+    if (p) { const amt = pickups.collect(p); state.money += amt; hud.toast(`Найдено <b>$${amt}</b>`, 2); }
   }
 
   traffic.update(dt, player.pos, player);
   const pv = player.vehicle;
   if (police.update(dt, player.pos, pv, pv ? Math.abs(pv.speed) : player.moveSpeed) === 'busted') return bust();
-  for (const c of cars) if (c !== pv && !c.ai && c.driver !== 'cop' && c.vel.lengthSq() > 0.0004) c.update(dt, null, city.col);
+  for (const c of cars) if (!c.driver && c.vel.lengthSq() > 0.0004) c.update(dt, null, city.col);
   peds.update(dt, player.pos, cars, pv, city.col);
   const impact = Math.max(collideVehicles(cars, pv), pv ? pv.lastImpact : 0);
   for (const c of cars) { // crimes from ramming
     if (!pv || c.hitBy !== pv) continue;
     c.hitBy = null;
+    if (c.onRam) { c.onRam(c.bump || 0); c.bump = 0; continue; }
     if (c.spec.police && (c.driver === 'cop' || c.ai)) police.crime('copram', 1, c.pos);
     else if (c.ai || c.driver === 'cop') police.crime('ram', 1, c.pos, true);
   }
@@ -293,8 +328,8 @@ function updatePlaying(dt) {
   if (player.health <= 0) die();
 
   // Interaction prompt.
-  promptText = '';
-  if (player.vehicle) {
+  promptText = actPrompt;
+  if (promptText) { /* shop / mission prompt wins */ } else if (player.vehicle) {
     if (Math.abs(player.vehicle.speed) < 1) promptText = '<b>F</b> — выйти из машины';
   } else {
     const p = pickups.nearest(player.pos);
@@ -309,6 +344,7 @@ function bust() {
   state.money = Math.max(0, state.money - fee);
   if (player.vehicle) { player.vehicle.vel.set(0, 0); player.vehicle.driver = null; player.vehicle = null; player.mesh.visible = true; }
   police.clear();
+  missions.fail('Вас арестовали');
   state.mode = 'dead';
   state.deadTimer = 3.5;
   hud.showDead(fee, true, true);
@@ -320,6 +356,7 @@ window.__game.step = (dt, n = 1) => { for (let k = 0; k < n; k++) { if (state.mo
 function die() {
   if (state.mode === 'dead') return;
   police.clear();
+  missions.fail('Вы погибли');
   const fee = Math.round(state.money * 0.1);
   state.money -= fee;
   if (player.vehicle) { player.vehicle.vel.set(0, 0); player.vehicle.driver = null; player.vehicle = null; player.mesh.visible = true; }
@@ -332,7 +369,8 @@ function updateDead(dt) {
   if ((state.deadTimer -= dt) > 0) return;
   hud.showDead(0, false);
   player.health = 100;
-  player.pos.copy(SPAWN);
+  const home = economy.nearestHome(player.pos);
+  if (home) player.pos.set(home.pos.x, CURB, home.pos.z); else player.pos.copy(SPAWN);
   player.vel.set(0, 0, 0);
   state.mode = 'playing';
 }
@@ -387,6 +425,7 @@ function frame(timestamp) {
     });
     const markers = pickups.items.filter((i) => i.timer <= 0).map((i) => ({ x: i.mesh.position.x, z: i.mesh.position.z, color: '#4cd964', r: 4 }));
     const flash = Math.floor(state.time * 4) % 2;
+    markers.push(...economy.markers(), ...missions.markers());
     for (const u of police.units) if (police.level > 0) markers.push({ x: u.car.pos.x, z: u.car.pos.z, color: flash ? '#ff3b30' : '#2f7bff', r: 5 });
     minimap.draw(player.pos.x, player.pos.z, rig.viewYaw, player.vehicle ? player.vehicle.heading : player.facing, markers);
   }

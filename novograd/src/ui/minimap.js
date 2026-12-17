@@ -46,10 +46,16 @@ export class Minimap {
     c.translate(S / 2, S / 2 + S * 0.12);
     c.rotate(rot);
     for (const m of markers) {
-      const dx = (m.x - px) * k, dz = (m.z - pz) * k;
-      if (Math.abs(dx) > S || Math.abs(dz) > S) continue;
+      let dx = (m.x - px) * k, dz = (m.z - pz) * k;
+      const d = Math.hypot(dx, dz), lim = S * 0.46;
+      if (d > lim) { if (!m.edge) continue; dx *= lim / d; dz *= lim / d; } // pin important markers to the rim
       c.fillStyle = m.color; c.beginPath(); c.arc(dx, dz, m.r || 5, 0, 7); c.fill();
       c.strokeStyle = '#000'; c.lineWidth = 1.5; c.stroke();
+      if (m.label) { // upright letter icon
+        c.save(); c.translate(dx, dz); c.rotate(-rot);
+        c.fillStyle = '#000'; c.font = `bold ${Math.round((m.r || 5) * 1.3)}px Arial`; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(m.label, 0, 1); c.restore();
+      }
     }
     // Player arrow, pointing along `facing`.
     c.rotate(Math.PI - facing);

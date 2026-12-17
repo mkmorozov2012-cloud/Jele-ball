@@ -53,3 +53,25 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 #wanted.flash span.on { animation: wflash .5s steps(2) infinite; }
 @keyframes wflash { 50% { color: rgba(255,255,255,.35); } }
 #dead.busted { background: rgba(0,20,70,.55); }
+
+#shop { position: fixed; inset: 0; display: flex; align-items: center; justify-content: flex-start; padding-left: 6vw; background: linear-gradient(90deg, rgba(0,0,0,.75), rgba(0,0,0,0) 70%); z-index: 20; }
+#shop.hidden { display: none; }
+#shop .panel { width: min(520px, 90vw); max-height: 86vh; overflow: auto; color: #fff; }
+#shop h2 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+#shopSub { margin: 4px 0 14px; opacity: .7; }
+.shopItem { display: flex; align-items: center; gap: 12px; background: rgba(20,24,30,.85); border-left: 4px solid #5ab0ff; padding: 10px 14px; margin-bottom: 6px; }
+.shopItem .nm { flex: 1; } .shopItem .nm b { display: block; font-size: 17px; } .shopItem .nm span { font-size: 12px; opacity: .65; }
+.shopItem .pr { font-weight: 800; color: #7ee081; min-width: 90px; text-align: right; }
+.shopItem button, #shopClose { background: #5ab0ff; color: #001; border: 0; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+.shopItem button:disabled { background: #555; color: #999; cursor: default; }
+#shopClose { margin-top: 10px; background: #ddd; }
+#mission { position: absolute; left: 50%; transform: translateX(-50%); top: 18px; max-width: 560px; text-align: center; color: #fff; background: rgba(0,0,0,.55); padding: 8px 18px; border-bottom: 3px solid #ffcc00; pointer-events: none; }
+#mission.hidden, #banner.hidden { display: none; }
+#missionTitle { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: #ffcc00; }
+#missionText { font-size: 18px; font-weight: 600; margin-top: 2px; }
+#missionTimer { font-size: 22px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
+#banner { position: absolute; left: 0; right: 0; top: 28%; text-align: center; color: #fff; text-shadow: 0 2px 10px #000; pointer-events: none; }
+#bannerTop { font-size: 16px; letter-spacing: 4px; text-transform: uppercase; opacity: .8; }
+#bannerMain { font-size: 58px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase; color: #ffcc00; font-family: 'Impact', 'Arial Black', sans-serif; }
+#banner.fail #bannerMain { color: #ff5a4e; }
+#bannerSub { font-size: 22px; font-weight: 700; color: #7ee081; }

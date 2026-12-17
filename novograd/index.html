@@ -41,6 +41,7 @@
         <button data-act="load" id="loadBtn">Загрузить игру</button>
         <button data-act="quality" id="qualityBtn">Графика: Средняя</button>
         <button data-act="controls">Управление</button>
+        <button data-act="abort" class="ingame" id="abortBtn">Прервать миссию</button>
         <button data-act="newgame" class="ingame">Новая игра</button>
       </div>
       <div id="menuControls" class="hidden">
@@ -62,6 +63,9 @@
     </div>
   </div>
 
+  <div id="shop" class="hidden"><div class="panel"><h2 id="shopTitle"></h2><p id="shopSub"></p><div id="shopList"></div><button id="shopClose">Закрыть <small>(E / Esc)</small></button></div></div>
+  <div id="mission" class="hidden"><div id="missionTitle"></div><div id="missionText"></div><div id="missionTimer"></div></div>
+  <div id="banner" class="hidden"><div id="bannerTop"></div><div id="bannerMain"></div><div id="bannerSub"></div></div>
   <div id="dead" class="screen hidden"><h1 id="deadTitle">ВЫ ПОГИБЛИ</h1><p><span id="deadWho">Больница взяла</span> $<span id="deadFee">0</span></p></div>
 
   <script type="module" src="/src/main.js"></script>
