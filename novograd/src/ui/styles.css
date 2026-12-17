@@ -75,3 +75,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 #bannerMain { font-size: 58px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase; color: #ffcc00; font-family: 'Impact', 'Arial Black', sans-serif; }
 #banner.fail #bannerMain { color: #ff5a4e; }
 #bannerSub { font-size: 22px; font-weight: 700; color: #7ee081; }
+
+#bigmap { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 22; cursor: crosshair; }
+#bigmap.hidden { display: none; }

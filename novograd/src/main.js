@@ -21,7 +21,8 @@ import { CAR_TYPES, loadCarModels } from './vehicles/carModels.js';
 import { Pickups } from './gameplay/pickups.js';
 import { addProps } from './world/props.js';
 import { Hud } from './ui/hud.js';
-import { Minimap } from './ui/minimap.js';
+import { Minimap, BigMap } from './ui/minimap.js';
+import { route } from './gameplay/gps.js';
 import { TrafficLights } from './world/trafficLights.js';
 import { Traffic } from './ai/traffic.js';
 import { Pedestrians } from './ai/pedestrians.js';
@@ -88,6 +89,8 @@ const traffic = new Traffic({ cars, lights, rng, spawn: (t, x, z, h) => spawnCar
 const police = new Police({ cars, col: city.col, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar, hud });
 const peds = new Pedestrians(scene, rng, (ped) => police.crime('ped', 1, ped));
 const shop = new ShopUI();
+const bigmap = new BigMap(document.getElementById('bigmap'), minimap, (p) => { state.waypoint = p; gps.timer = 0; });
+const gps = { timer: 0, line: null };
 const audio = new Audio();
 const money = { get: () => state.money, add: (n) => { state.money = Math.max(0, state.money + n); if (n > 0) audio.cash(); } };
 const gameCtx = { scene, player, cars, spawnCar: (t, x, z, h, c) => spawnCar(t, x, z, h, c), removeCar, dropCar: (c) => dropCar(c), hud, shop, env, money, police, peds, col: city.col, save: () => saveGame(), audio };
@@ -98,7 +101,7 @@ scene.add(headlight, headlight.target);
 const state = { mode: 'menu', money: START_MONEY, time: 0, deadTimer: 0, lastHurt: 99, settings: Save.readSettings() };
 const economy = new Economy(gameCtx);
 const missions = new Missions(gameCtx);
-window.__game = { player, cars, rig, env, state, input, col: city.col, traffic, peds, police, lights, economy, missions, shop, audio, renderer, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
+window.__game = { player, cars, rig, env, state, input, col: city.col, bigmap, traffic, peds, police, lights, economy, missions, shop, audio, renderer, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
 
 function applyQuality() {
   const q = QUALITY[state.settings.quality];
@@ -294,7 +297,9 @@ audio.setVolume(state.settings.volume ?? 1);
 hud.setVolume(state.settings.volume ?? 1);
 document.addEventListener('pointerlockchange', () => { if (!input.locked) pause(); });
 addEventListener('keydown', (e) => {
-  if (shop.open) { if (e.code === 'Escape' || e.code === 'KeyE') closeShop(); return; }
+  // the same key press must not reopen what it just closed
+  if (shop.open) { if (e.code === 'Escape' || e.code === 'KeyE') { closeShop(); input.pressed.delete(e.code); } return; }
+  if (bigmap.open) { if (e.code === 'Escape' || e.code === 'KeyM') { bigmap.show(false); startPlaying(); input.pressed.delete(e.code); } return; }
   if (e.code !== 'Escape') return;
   if (state.mode === 'playing') { pause(); document.exitPointerLock?.(); } else if (state.mode === 'paused') startPlaying();
 });
@@ -313,6 +318,7 @@ function hurt(amount) {
 function updatePlaying(dt) {
   const car = player.vehicle;
   if (input.hit('KeyC')) rig.toggle();
+  if (input.hit('KeyM')) { state.mode = 'map'; bigmap.show(true); document.exitPointerLock?.(); return; }
 
   if (car) {
     const ctl = { throttle: input.key('KeyW') ? 1 : 0, brake: input.key('KeyS') ? 1 : 0, steer: input.axis('KeyD', 'KeyA'), handbrake: input.key('Space') ? 1 : 0 };
@@ -465,7 +471,15 @@ function frame(timestamp) {
     const flash = Math.floor(state.time * 4) % 2;
     markers.push(...economy.markers(), ...missions.markers());
     for (const u of police.units) if (police.level > 0) markers.push({ x: u.car.pos.x, z: u.car.pos.z, color: flash ? '#ff3b30' : '#2f7bff', r: 5 });
-    minimap.draw(player.pos.x, player.pos.z, rig.viewYaw, player.vehicle ? player.vehicle.heading : player.facing, markers);
+    // GPS: route to the mission target, else to the map waypoint
+    const tgt = missions.active ? missions.markers()[0] : state.waypoint;
+    if (state.waypoint && !missions.active && Math.hypot(state.waypoint.x - player.pos.x, state.waypoint.z - player.pos.z) < 15) { state.waypoint = null; hud.toast('Вы на месте', 1.5); }
+    if ((gps.timer -= dt) <= 0) { gps.timer = 0.5; gps.line = tgt ? route(player.pos, tgt) : null; if (gps.line && !missions.active) gps.line.color = '#c77dff'; }
+    if (!tgt) gps.line = null;
+    if (state.waypoint) markers.push({ x: state.waypoint.x, z: state.waypoint.z, color: '#c77dff', r: 7, edge: true });
+    const facingNow = player.vehicle ? player.vehicle.heading : player.facing;
+    minimap.draw(player.pos.x, player.pos.z, rig.viewYaw, facingNow, markers, gps.line);
+    if (state.mode === 'map') bigmap.draw(player.pos.x, player.pos.z, facingNow, markers, gps.line, [['#ffcc00', 'Миссии'], ['#3fa9ff', 'Автосалон'], ['#c77dff', 'Ателье / метка'], ['#ff9f1c', 'Скупка машин'], ['#4cd964', 'Ваш дом / деньги'], ['#ddd', 'Недвижимость на продажу']]);
   }
 
   // Audio

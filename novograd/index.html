@@ -28,7 +28,7 @@
     </div>
     <div id="prompt" class="hidden"></div>
     <div id="toast" class="hidden"></div>
-    <div id="keys">WASD движение · SHIFT бег · SPACE прыжок · Z присесть · E действие · F машина · C камера · H фары · R радио · ESC меню</div>
+    <div id="keys">WASD движение · SHIFT бег · SPACE прыжок · Z присесть · E действие · F машина · C камера · H фары · R радио · M карта · ESC меню</div>
   </div>
 
   <div id="menu" class="screen">
@@ -55,6 +55,7 @@
           <tr><td>F</td><td>Сесть / выйти из машины</td></tr>
           <tr><td>C</td><td>Камера: 3-е / 1-е лицо</td></tr>
           <tr><td>H</td><td>Фары</td></tr>
+          <tr><td>M</td><td>Карта города (клик — метка, по ней строится маршрут)</td></tr>
           <tr><td>R</td><td>Радио (в машине): NOVO FM / Бит 104 / Нева Джаз / выкл.</td></tr>
           <tr><td>Мышь</td><td>Обзор</td></tr>
           <tr><td>ESC</td><td>Меню</td></tr>
@@ -65,6 +66,7 @@
     </div>
   </div>
 
+  <canvas id="bigmap" class="hidden"></canvas>
   <div id="shop" class="hidden"><div class="panel"><h2 id="shopTitle"></h2><p id="shopSub"></p><div id="shopList"></div><button id="shopClose">Закрыть <small>(E / Esc)</small></button></div></div>
   <div id="mission" class="hidden"><div id="missionTitle"></div><div id="missionText"></div><div id="missionTimer"></div></div>
   <div id="banner" class="hidden"><div id="bannerTop"></div><div id="bannerMain"></div><div id="bannerSub"></div></div>
