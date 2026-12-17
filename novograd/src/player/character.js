@@ -17,7 +17,7 @@ export function createCharacter(colors = null) {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; // skinned bounds don't follow the pose
     const c = colors?.[o.material.name];
-    if (c) { o.material = o.material.clone(); o.material.color.set(c); }
+    if (c) { o.material = o.material.clone(); o.material.color.set(c); o.userData.ownMat = true; }
   });
   const mixer = new THREE.AnimationMixer(root);
   const actions = {};
@@ -31,7 +31,8 @@ export function createCharacter(colors = null) {
     current = next;
     return next;
   };
-  return { root, mixer, actions, play, head: root.getObjectByName('Head') };
+  const stop = () => { mixer.stopAllAction(); current = null; };
+  return { root, mixer, actions, play, stop, head: root.getObjectByName('Head') };
 }
 
 // Recolour a character's clothing in place (materials are cloned once per character).

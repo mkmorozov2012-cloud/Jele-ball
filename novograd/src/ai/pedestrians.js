@@ -1,4 +1,4 @@
-import { characterReady, createCharacter } from '../player/character.js';
+import { characterReady, createCharacter, applyOutfit } from '../player/character.js';
 import { GRID, lineAt, ROAD } from '../config.js';
 import { districtOf, groundY } from '../world/city.js';
 
@@ -18,13 +18,15 @@ export class Pedestrians {
   constructor(scene, rng, onHit) {
     Object.assign(this, { scene, rng, onHit });
     this.list = [];
+    this.pool = []; // despawned rigs, reused instead of cloning skeletons again
     this.max = 22;
   }
 
   _new(x, z) {
     const c = {};
     for (const k in OUTFIT) c[k] = this.rng.pick(OUTFIT[k]);
-    const r = createCharacter(c);
+    let r = this.pool.pop();
+    if (r) { applyOutfit(r.root, c); r.root.rotation.set(0, 0, 0); r.stop(); } else r = createCharacter(c);
     const s = this.rng.range(0.92, 1.06);
     r.root.scale.setScalar(s);
     this.scene.add(r.root);
@@ -56,6 +58,7 @@ export class Pedestrians {
 
   _remove(ped) {
     this.scene.remove(ped.r.root);
+    this.pool.push(ped.r);
     this.list.splice(this.list.indexOf(ped), 1);
   }
 
@@ -121,7 +124,7 @@ export class Pedestrians {
   _knock(ped, car) {
     ped.state = 'down'; ped.timer = 25;
     const r = ped.r;
-    r.mixer.stopAllAction();
+    r.stop();
     const f = car.forward;
     ped.x += f.x * 1.6; ped.z += f.y * 1.6;
     r.root.position.set(ped.x, groundY(ped.x, ped.z) + 0.12, ped.z);
