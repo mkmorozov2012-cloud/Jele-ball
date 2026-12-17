@@ -18,7 +18,10 @@ function createFromGltf(src, typeKey, color) {
   const head = findMat(src, 'Head').clone();
   const tail = findMat(src, 'Tail').clone();
   const key = typeKey + color;
-  if (!gltfPaint.has(key)) { const m = findMat(src, 'Paint').clone(); m.color.set(color); gltfPaint.set(key, m); }
+  if (!gltfPaint.has(key)) { // clear-coated paint: sharp env reflections over a softer base
+    const b = findMat(src, 'Paint');
+    gltfPaint.set(key, new THREE.MeshPhysicalMaterial({ name: 'Paint', color, metalness: Math.min(0.6, b.metalness ?? 0.4), roughness: Math.max(0.3, b.roughness ?? 0.35), clearcoat: 1, clearcoatRoughness: 0.04 }));
+  }
   const paintMat = gltfPaint.get(key);
   let bar = null;
   const wheels = [];

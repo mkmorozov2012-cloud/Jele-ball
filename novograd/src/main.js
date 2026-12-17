@@ -9,6 +9,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { buildCity, districtAt, DISTRICT_NAMES } from './world/city.js';
 import { Environment, WEATHER_NAMES } from './world/environment.js';
 import { Player } from './player/player.js';
@@ -111,11 +113,32 @@ function applyQuality() {
   resize();
 }
 // Bloom on medium/high: glowing windows, lamps and headlights at night.
-const composer = new EffectComposer(renderer);
+// HDR target with 4x MSAA so post-processing keeps antialiasing.
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
 composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight); // ambient occlusion, high quality only
+gtao.blendIntensity = 0.85;
+gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1 });
+composer.addPass(gtao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.3, 0.5, 0.85);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// Film grade: gentle contrast/saturation, warm highlights, vignette.
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, night: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float night; varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, 1.08 - night * 0.1);                       // saturation
+      c = (c - 0.5) * 1.06 + 0.5;                                      // contrast
+      c *= mix(vec3(1.03, 1.0, 0.96), vec3(0.94, 0.98, 1.06), night);  // warm day, cool night
+      vec2 d = vUv - 0.5; c *= 1.0 - dot(d, d) * 0.55;                 // vignette
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+});
+composer.addPass(grade);
 function resize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
@@ -460,7 +483,12 @@ function frame(timestamp) {
   }
 
   if (state.settings.quality === 'low') renderer.render(scene, camera);
-  else { bloom.strength = 0.12 + env.night * 0.55; composer.render(); }
+  else {
+    bloom.strength = 0.1 + env.night * 0.38;
+    gtao.enabled = state.settings.quality === 'high';
+    grade.uniforms.night.value = env.night;
+    composer.render();
+  }
   input.endFrame();
 }
 renderer.setAnimationLoop(frame);

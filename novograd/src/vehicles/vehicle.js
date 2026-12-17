@@ -120,7 +120,7 @@ export class Vehicle {
   }
 
   setLights(on, braking, time) {
-    this.lights.head.emissiveIntensity = on ? 3 : 0.3;
+    this.lights.head.emissiveIntensity = on ? 3 : 0.04;
     this.lights.tail.emissiveIntensity = braking ? 3 : on ? 1.2 : 0.4;
     if (this.lights.bar) {
       const phase = Math.floor(time * 6) % 2;
