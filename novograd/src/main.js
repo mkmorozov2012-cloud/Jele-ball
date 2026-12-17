@@ -467,7 +467,7 @@ function frame(timestamp) {
     if (state.mode !== 'menu') rig.update(dt, input, player, city.col);
     else { // attract mode: slow orbit over downtown
       const a = state.time * 0.05;
-      camera.position.set(Math.sin(a) * 160, 70, Math.cos(a) * 160);
+      camera.position.set(Math.sin(a) * 300, 150, Math.cos(a) * 300);
       camera.lookAt(0, 30, 0);
     }
     env.update(dt, player.pos, camera, q);

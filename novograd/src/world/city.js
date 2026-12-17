@@ -252,9 +252,24 @@ function building(ctx, x0, x1, z0, z1, h, mat, opts = {}) {
     B.get('trim').top(x0 - 0.25, x1 + 0.25, y1 + 0.6, z0 - 0.25, z0 + 0.3, 4);
     B.get('trim').top(x0 - 0.25, x1 + 0.25, y1 + 0.6, z1 - 0.3, z1 + 0.25, 4);
   }
+  // rooftop clutter: AC units, a stair hut, sometimes a water tank on legs
+  const r = ctx.rng, w = x1 - x0, d = z1 - z0;
+  if (w > 7 && d > 7 && opts.roofJunk !== false) {
+    for (let k = r.int(1, 4); k > 0; k--) {
+      const ax = r.range(x0 + 1.2, x1 - 2.4), az = r.range(z0 + 1.2, z1 - 2.2);
+      B.get('tank').box(ax, ax + 1.1, y1, y1 + 0.9, az, az + 0.8, 4);
+    }
+    if (r() < 0.55) { const hx = r.range(x0 + 1, x1 - 4), hz = r.range(z0 + 1, z1 - 3.5); B.get('concrete').box(hx, hx + 3, y1, y1 + 2.6, hz, hz + 2.4, 4); }
+    if (r() < 0.22 && h < 45) {
+      const tx = r.range(x0 + 2.5, x1 - 2.5), tz = r.range(z0 + 2.5, z1 - 2.5);
+      for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.get('rust').box(tx + lx * 1.1 - 0.08, tx + lx * 1.1 + 0.08, y1, y1 + 3, tz + lz * 1.1 - 0.08, tz + lz * 1.1 + 0.08, 4);
+      B.get('rust').geometry(ROOF_TANK, new THREE.Matrix4().makeTranslation(tx, y1 + 4.4, tz));
+    }
+  }
   col.addBox(x0, x1, z0, z1, y1);
   map.buildings.push({ x0, z0, x1, z1, h });
 }
+const ROOF_TANK = new THREE.CylinderGeometry(1.6, 1.6, 2.8, 14);
 
 function shopSign(ctx, x, z, len, face) { // face: 'n','s','e','w' (street side)
   const [text, bg, fg] = ctx.rng.pick(SHOPS);
@@ -470,7 +485,12 @@ function towerPart(ctx, x0, x1, z0, z1, base, top, mat) {
   // rooftop mechanical block and an antenna on the tallest ones
   const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, mw = (x1 - x0) * 0.3, md = (z1 - z0) * 0.3;
   B.get('concrete').box(mx - mw, mx + mw, CURB + top, CURB + top + 4, mz - md, mz + md, 4);
-  if (top > 130) B.get('tank').box(mx - 0.3, mx + 0.3, CURB + top + 4, CURB + top + 4 + rng.range(10, 25), mz - 0.3, mz + 0.3, 2);
+  if (top > 130) {
+    const ah = CURB + top + 4 + rng.range(10, 25);
+    B.get('tank').box(mx - 0.3, mx + 0.3, CURB + top + 4, ah, mz - 0.3, mz + 0.3, 2);
+    B.get('beacon').box(mx - 0.4, mx + 0.4, ah, ah + 0.6, mz - 0.4, mz + 0.4, 1);
+  }
+  for (const [cx, cz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) if (top > 60) B.get('beacon').box(cx - 0.3, cx + 0.3, CURB + top, CURB + top + 0.5, cz - 0.3, cz + 0.3, 1);
   col.addBox(x0, x1, z0, z1, CURB + top);
   map.buildings.push({ x0, z0, x1, z1, h: top });
 }

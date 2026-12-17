@@ -28,7 +28,7 @@ export class Hud {
     this.el.menu.classList.remove('hidden');
     this.el.hud.classList.toggle('hidden', !inGame);
     this.el.play.textContent = inGame ? 'Продолжить' : 'Играть';
-    this.el.sub.textContent = inGame ? 'Пауза' : 'Открытый город. Версия 0.1';
+    this.el.sub.textContent = inGame ? 'Пауза' : 'Открытый город. Версия 0.2';
     for (const b of this.el.menu.querySelectorAll('.ingame')) b.classList.toggle('hidden', !inGame);
     this.el.load.disabled = !canLoad;
     this.el.note.textContent = '';
