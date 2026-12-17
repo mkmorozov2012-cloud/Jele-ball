@@ -1,0 +1,332 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { QUALITY, CURB } from './config.js';
+import { Input } from './core/input.js';
+import { makeRng } from './core/rng.js';
+import * as Save from './core/save.js';
+import { setAnisotropy, loadPhotos } from './world/textures.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { buildCity, districtAt, DISTRICT_NAMES } from './world/city.js';
+import { Environment, WEATHER_NAMES } from './world/environment.js';
+import { Player } from './player/player.js';
+import { CameraRig } from './camera/cameraRig.js';
+import { Vehicle, collideVehicles } from './vehicles/vehicle.js';
+import { CAR_TYPES } from './vehicles/carModels.js';
+import { Pickups } from './gameplay/pickups.js';
+import { Hud } from './ui/hud.js';
+import { Minimap } from './ui/minimap.js';
+
+const SPAWN = new THREE.Vector3(10, CURB, 30);
+const START_MONEY = 500;
+
+// ---------- renderer / scene ----------
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 2600);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+await loadPhotos();
+const city = buildCity(scene);
+const env = new Environment(scene, city);
+const player = new Player(scene);
+const rig = new CameraRig(camera);
+const input = new Input(canvas);
+const hud = new Hud();
+const minimap = new Minimap(document.getElementById('minimap'), city.map);
+const rng = makeRng(77);
+const pickups = new Pickups(scene, city.pickupSpots, rng);
+
+// ---------- vehicles ----------
+const cars = [];
+const STREET = ['vesta', 'vesta', 'orion', 'orion', 'taxi', 'taiga', 'gruz', 'volna', 'bizon', 'strela', 'patrol'];
+const RICH = ['strela', 'komet', 'taiga', 'bizon', 'orion'];
+function spawnCar(type, x, z, h, color) {
+  const c = new Vehicle(scene, type, color || rng.pick(CAR_TYPES[type].colors), x, z, h);
+  cars.push(c);
+  return c;
+}
+spawnCar('orion', 5.6, 40, Math.PI, '#2e4a62');
+spawnCar('strela', 5.6, 52, Math.PI, '#d35400');
+spawnCar('komet', 5.6, 64, Math.PI, '#8e44ad');
+for (const s of city.carSpots) {
+  if (cars.some((c) => Math.hypot(c.pos.x - s.x, c.pos.z - s.z) < 7)) continue;
+  spawnCar(rng.pick(s.rich ? RICH : STREET), s.x, s.z, s.h);
+}
+const headlight = new THREE.SpotLight(0xfff1d6, 0, 70, 0.5, 0.45, 1.2);
+scene.add(headlight, headlight.target);
+
+// ---------- game state ----------
+const state = { mode: 'menu', money: START_MONEY, time: 0, deadTimer: 0, lastHurt: 99, settings: Save.readSettings() };
+window.__game = { player, cars, rig, env, state, input, col: city.col }; // debugging handle
+
+function applyQuality() {
+  const q = QUALITY[state.settings.quality];
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio * q.pixelRatio));
+  renderer.setSize(innerWidth, innerHeight);
+  const wasOn = renderer.shadowMap.enabled;
+  renderer.shadowMap.enabled = q.shadows;
+  env.sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
+  env.sun.shadow.map?.dispose(); env.sun.shadow.map = null;
+  if (wasOn !== q.shadows) scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
+  hud.setQuality(state.settings.quality);
+  resize();
+}
+// Bloom on medium/high: glowing windows, lamps and headlights at night.
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.3, 0.5, 0.85);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+function resize() {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight);
+}
+applyQuality();
+resize();
+addEventListener('resize', resize);
+
+// ---------- enter / exit vehicles ----------
+function nearestCar(maxGap = 2.2) {
+  let best = null, bd = Infinity;
+  for (const c of cars) {
+    for (const p of c.circles()) {
+      const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z) - c.radius;
+      if (d < maxGap && d < bd) { bd = d; best = c; }
+    }
+  }
+  return best;
+}
+
+function enterCar(car) {
+  if (car.driver) return;
+  car.driver = 'player';
+  player.vehicle = car;
+  player.mesh.visible = false;
+  rig.yaw = car.heading;
+  hud.toast(`${car.spec.police ? 'Вы угнали полицейскую машину' : 'Вы в машине'}: <b>${car.spec.name}</b>`, 2.5);
+}
+
+function exitCar() {
+  const car = player.vehicle;
+  if (!car) return;
+  if (Math.abs(car.speed) > 8) { hud.toast('Слишком быстро, чтобы выйти', 1.5); return; }
+  car.driver = null;
+  player.vehicle = null;
+  const p = car.exitPoint();
+  player.pos.copy(p);
+  city.col.resolveCircle(player.pos, 0.4, 0);
+  player.vel.set(0, 0, 0);
+  player.facing = car.heading;
+  player.mesh.visible = true;
+  headlight.intensity = 0;
+}
+
+// ---------- save / load ----------
+function snapshot() {
+  const car = player.vehicle;
+  return {
+    money: state.money, health: player.health, time: env.time, weather: env.weather, camMode: rig.mode,
+    pos: [player.pos.x, player.pos.y, player.pos.z], facing: player.facing,
+    car: car ? { type: car.type, color: car.color, x: car.pos.x, z: car.pos.z, h: car.heading } : null,
+  };
+}
+
+function restore(s) {
+  if (player.vehicle) exitCar();
+  if (player.vehicle) { player.vehicle.driver = null; player.vehicle = null; player.mesh.visible = true; }
+  state.money = s.money ?? START_MONEY;
+  player.health = s.health ?? 100;
+  env.time = s.time ?? 10;
+  if (s.weather) env.weather = s.weather;
+  rig.mode = s.camMode || 'third';
+  player.pos.fromArray(s.pos || SPAWN.toArray());
+  player.facing = s.facing ?? 0;
+  rig.yaw = player.facing;
+  player.vel.set(0, 0, 0);
+  if (s.car && CAR_TYPES[s.car.type]) {
+    let car = cars.find((c) => c.type === s.car.type && Math.hypot(c.pos.x - s.car.x, c.pos.z - s.car.z) < 3);
+    if (!car) car = spawnCar(s.car.type, s.car.x, s.car.z, s.car.h, s.car.color);
+    car.vel.set(0, 0);
+    enterCar(car);
+  }
+}
+
+// ---------- menu ----------
+function startPlaying() {
+  state.mode = 'playing';
+  hud.hideMenu();
+  input.lock();
+}
+function pause() {
+  if (state.mode !== 'playing') return;
+  state.mode = 'paused';
+  hud.showMenu(true, Save.hasSave());
+}
+hud.bindMenu({
+  play: () => {
+    if (state.mode === 'menu') hud.toast('Добро пожаловать в <b>NOVOGRAD</b>.<br>Рядом припаркованы машины: подойдите и нажмите <b>F</b>.<br>Зелёные пачки денег на карте: <b>E</b>.', 9);
+    startPlaying();
+  },
+  save: () => { Save.writeSave(snapshot()); hud.note('Игра сохранена'); hud.el.load.disabled = false; },
+  load: () => {
+    const s = Save.readSave();
+    if (!s) { hud.note('Сохранение не найдено'); return; }
+    restore(s);
+    hud.toast('Игра загружена', 2);
+    startPlaying();
+  },
+  quality: () => {
+    const order = ['low', 'medium', 'high'];
+    state.settings.quality = order[(order.indexOf(state.settings.quality) + 1) % 3];
+    Save.writeSettings(state.settings);
+    applyQuality();
+  },
+  newgame: () => {
+    restore({ money: START_MONEY, health: 100, time: 10, pos: SPAWN.toArray(), facing: 0 });
+    hud.toast('Новая игра', 2);
+    startPlaying();
+  },
+});
+hud.showMenu(false, Save.hasSave());
+document.addEventListener('pointerlockchange', () => { if (!input.locked) pause(); });
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape') return;
+  if (state.mode === 'playing') { pause(); document.exitPointerLock?.(); } else if (state.mode === 'paused') startPlaying();
+});
+canvas.addEventListener('click', () => { if (state.mode === 'playing' && !input.locked) input.lock(); });
+
+// ---------- main loop ----------
+const timer = new THREE.Timer();
+timer.connect(document);
+let promptText = '';
+
+function hurt(amount) {
+  player.health -= amount;
+  state.lastHurt = 0;
+}
+
+function updatePlaying(dt) {
+  const car = player.vehicle;
+  if (input.hit('KeyC')) rig.toggle();
+
+  if (car) {
+    const ctl = { throttle: input.key('KeyW') ? 1 : 0, brake: input.key('KeyS') ? 1 : 0, steer: input.axis('KeyD', 'KeyA'), handbrake: input.key('Space') ? 1 : 0 };
+    car.update(dt, ctl, city.col);
+    if (input.hit('KeyH')) car.headlights = !(car.headlights ?? env.night > 0.5);
+    if (input.hit('KeyF')) exitCar();
+    player.pos.copy(car.pos);
+    player.facing = car.heading;
+  } else {
+    player.update(dt, input, rig.viewYaw, city.col, cars);
+    if (input.hit('KeyF')) { const c = nearestCar(); if (c) enterCar(c); }
+    if (input.hit('KeyE')) {
+      const p = pickups.nearest(player.pos);
+      if (p) { const amt = pickups.collect(p); state.money += amt; hud.toast(`Найдено <b>$${amt}</b>`, 2); }
+    }
+  }
+
+  for (const c of cars) if (c !== player.vehicle && c.vel.lengthSq() > 0.0004) c.update(dt, null, city.col);
+  const impact = Math.max(collideVehicles(cars, player.vehicle), player.vehicle ? player.vehicle.lastImpact : 0);
+  if (player.vehicle && impact > 9) hurt((impact - 9) * 2.5);
+
+  // Health: regenerate slowly after 6 s without damage.
+  state.lastHurt += dt;
+  if (player.health < 100 && state.lastHurt > 6 && player.health > 0) player.health = Math.min(100, player.health + dt * 2);
+  if (player.health <= 0) die();
+
+  // Interaction prompt.
+  promptText = '';
+  if (player.vehicle) {
+    if (Math.abs(player.vehicle.speed) < 1) promptText = '<b>F</b> — выйти из машины';
+  } else {
+    const p = pickups.nearest(player.pos);
+    if (p) promptText = `<b>E</b> — подобрать $${p.amount}`;
+    else { const c = nearestCar(); if (c) promptText = `<b>F</b> — ${c.spec.police ? 'угнать полицейскую' : 'сесть в'} ${c.spec.name}`; }
+  }
+}
+
+function die() {
+  if (state.mode === 'dead') return;
+  const fee = Math.round(state.money * 0.1);
+  state.money -= fee;
+  if (player.vehicle) { player.vehicle.vel.set(0, 0); player.vehicle.driver = null; player.vehicle = null; player.mesh.visible = true; }
+  state.mode = 'dead';
+  state.deadTimer = 3.5;
+  hud.showDead(fee, true);
+}
+
+function updateDead(dt) {
+  if ((state.deadTimer -= dt) > 0) return;
+  hud.showDead(0, false);
+  player.health = 100;
+  player.pos.copy(SPAWN);
+  player.vel.set(0, 0, 0);
+  state.mode = 'playing';
+}
+
+function frame(timestamp) {
+  timer.update(timestamp);
+  const dt = Math.min(timer.getDelta(), 0.05);
+  state.time += dt;
+  if (state.mode === 'playing') updatePlaying(dt);
+  else if (state.mode === 'dead') updateDead(dt);
+
+  const q = QUALITY[state.settings.quality];
+  if (state.mode !== 'paused') {
+    if (state.mode !== 'menu') rig.update(dt, input, player, city.col);
+    else { // attract mode: slow orbit over downtown
+      const a = state.time * 0.05;
+      camera.position.set(Math.sin(a) * 160, 70, Math.cos(a) * 160);
+      camera.lookAt(0, 30, 0);
+    }
+    env.update(dt, player.pos, camera, q);
+    pickups.update(dt, state.time);
+  }
+  if (player.vehicle) player.sit();
+
+  // Car lights (player car gets a real spotlight).
+  const night = env.night > 0.5;
+  for (const c of cars) {
+    const on = c === player.vehicle ? c.headlights ?? night : false;
+    c.setLights(on, c === player.vehicle && input.key('KeyS') && c.speed > 0.5, state.time);
+  }
+  const pc = player.vehicle;
+  if (pc && (pc.headlights ?? night)) {
+    const f = pc.forward;
+    headlight.position.set(pc.pos.x + f.x * (pc.spec.L / 2), pc.pos.y + 0.8, pc.pos.z + f.y * (pc.spec.L / 2));
+    headlight.target.position.set(pc.pos.x + f.x * 25, pc.pos.y - 1, pc.pos.z + f.y * 25);
+    headlight.intensity = 400;
+  } else headlight.intensity = 0;
+
+  // Draw-distance culling of city blocks.
+  const far2 = (q.far + 120) ** 2;
+  for (const ch of city.chunks) ch.visible = ch.userData.center.distanceToSquared(camera.position) < far2;
+  const carFar2 = Math.min(q.far, 260) ** 2;
+  for (const c of cars) c.mesh.visible = c.pos.distanceToSquared(camera.position) < carFar2;
+
+  if (state.mode !== 'menu') {
+    hud.update(dt, {
+      money: state.money, clock: env.clock, weather: WEATHER_NAMES[env.weather], health: player.health,
+      district: DISTRICT_NAMES[districtAt(player.pos.x, player.pos.z)], car: player.vehicle, prompt: promptText,
+    });
+    const markers = pickups.items.filter((i) => i.timer <= 0).map((i) => ({ x: i.mesh.position.x, z: i.mesh.position.z, color: '#4cd964', r: 4 }));
+    minimap.draw(player.pos.x, player.pos.z, rig.viewYaw, player.vehicle ? player.vehicle.heading : player.facing, markers);
+  }
+
+  if (state.settings.quality === 'low') renderer.render(scene, camera);
+  else { bloom.strength = 0.12 + env.night * 0.55; composer.render(); }
+  input.endFrame();
+}
+renderer.setAnimationLoop(frame);

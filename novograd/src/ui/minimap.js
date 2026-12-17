@@ -1,0 +1,66 @@
+const EXTENT = 720;          // map image covers -EXTENT..EXTENT metres
+const PPM = 1;               // image pixels per metre
+const VIEW = 260;            // metres visible across the minimap
+const COLORS = { downtown: '#6b6f78', residential: '#7a6f64', rich: '#6f8a5e', industrial: '#76716a', park: '#4f7d3c', gas: '#6a6a6a', parking: '#5a5a5a' };
+
+// Pre-renders the city once, then draws a rotated window around the player each frame.
+export class Minimap {
+  constructor(canvas, cityMap) {
+    this.ctx = canvas.getContext('2d');
+    this.size = canvas.width;
+    const img = document.createElement('canvas');
+    img.width = img.height = EXTENT * 2 * PPM;
+    const g = img.getContext('2d');
+    const X = (x) => (x + EXTENT) * PPM;
+    g.fillStyle = '#3d5233'; g.fillRect(0, 0, img.width, img.height);
+    const hw = cityMap.highway;
+    g.strokeStyle = '#8b8f94'; g.lineWidth = hw.w * PPM;
+    g.strokeRect(X(-hw.r), X(-hw.r), hw.r * 2 * PPM, hw.r * 2 * PPM);
+    g.fillStyle = '#8b8f94';
+    g.fillRect(X(-8), X(-hw.r), 16 * PPM, hw.r * 2 * PPM);
+    g.fillRect(X(-hw.r), X(-8), hw.r * 2 * PPM, 16 * PPM);
+    g.fillStyle = '#8b8f94'; g.fillRect(X(-458), X(-458), 916 * PPM, 916 * PPM);
+    for (const b of cityMap.blocks) { g.fillStyle = COLORS[b.kind]; g.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * PPM, (b.z1 - b.z0) * PPM); }
+    for (const w of cityMap.water) { g.fillStyle = '#3c7ea6'; g.beginPath(); g.arc(X(w.x), X(w.z), w.r * PPM, 0, 7); g.fill(); }
+    for (const b of cityMap.buildings) {
+      g.fillStyle = b.h > 60 ? '#c9ccd2' : '#a7a29a';
+      g.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * PPM, (b.z1 - b.z0) * PPM);
+    }
+    this.img = img;
+    this.X = X;
+  }
+
+  // yaw: camera yaw (forward = (sin, cos) in world x,z). Map is drawn so the view direction points up.
+  draw(px, pz, yaw, facing, markers) {
+    const c = this.ctx, S = this.size, k = S / VIEW;
+    const rot = -Math.PI / 2 - Math.atan2(Math.cos(yaw), Math.sin(yaw));
+    c.save();
+    c.fillStyle = '#3d5233'; c.fillRect(0, 0, S, S);
+    c.translate(S / 2, S / 2 + S * 0.12);
+    c.rotate(rot);
+    c.scale(k / PPM, k / PPM);
+    c.drawImage(this.img, -this.X(px), -this.X(pz));
+    c.restore();
+    // markers: {x, z, color}
+    c.save();
+    c.translate(S / 2, S / 2 + S * 0.12);
+    c.rotate(rot);
+    for (const m of markers) {
+      const dx = (m.x - px) * k, dz = (m.z - pz) * k;
+      if (Math.abs(dx) > S || Math.abs(dz) > S) continue;
+      c.fillStyle = m.color; c.beginPath(); c.arc(dx, dz, m.r || 5, 0, 7); c.fill();
+      c.strokeStyle = '#000'; c.lineWidth = 1.5; c.stroke();
+    }
+    // Player arrow, pointing along `facing`.
+    c.rotate(Math.PI - facing);
+    c.fillStyle = '#fff'; c.strokeStyle = '#000'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(0, -11); c.lineTo(8, 9); c.lineTo(0, 4); c.lineTo(-8, 9); c.closePath(); c.fill(); c.stroke();
+    c.restore();
+    // North marker on the rim.
+    // World north (-z) after the map rotation.
+    const nx = S / 2 + Math.sin(rot) * S * 0.42, ny = S / 2 + S * 0.12 - Math.cos(rot) * S * 0.42;
+    c.fillStyle = 'rgba(0,0,0,.7)'; c.beginPath(); c.arc(Math.min(S - 16, Math.max(16, nx)), Math.min(S - 16, Math.max(16, ny)), 14, 0, 7); c.fill();
+    c.fillStyle = '#fff'; c.font = 'bold 18px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('N', Math.min(S - 16, Math.max(16, nx)), Math.min(S - 16, Math.max(16, ny)));
+  }
+}

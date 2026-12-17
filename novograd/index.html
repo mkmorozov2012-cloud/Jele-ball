@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NOVOGRAD</title>
+  <link rel="stylesheet" href="/src/ui/styles.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="topright">
+      <div id="clock">10:00</div>
+      <div id="weather">Ясно</div>
+      <div id="money">$0</div>
+      <div id="moneyDelta"></div>
+    </div>
+    <div id="mapwrap">
+      <canvas id="minimap" width="440" height="440"></canvas>
+      <div id="district">Деловой центр</div>
+      <div id="healthbar"><div id="health"></div></div>
+    </div>
+    <div id="speedo" class="hidden">
+      <div id="carname"></div>
+      <div><span id="speed">0</span><small> км/ч</small></div>
+    </div>
+    <div id="prompt" class="hidden"></div>
+    <div id="toast" class="hidden"></div>
+    <div id="keys">WASD движение · SHIFT бег · SPACE прыжок · Z присесть · E действие · F машина · C камера · H фары · ESC меню</div>
+  </div>
+
+  <div id="menu" class="screen">
+    <div class="panel">
+      <h1>NOVOGRAD</h1>
+      <p class="sub" id="menuSub">Открытый город. Версия 0.1</p>
+      <div id="menuMain" class="buttons">
+        <button data-act="play" id="playBtn">Играть</button>
+        <button data-act="save" class="ingame">Сохранить игру</button>
+        <button data-act="load" id="loadBtn">Загрузить игру</button>
+        <button data-act="quality" id="qualityBtn">Графика: Средняя</button>
+        <button data-act="controls">Управление</button>
+        <button data-act="newgame" class="ingame">Новая игра</button>
+      </div>
+      <div id="menuControls" class="hidden">
+        <table>
+          <tr><td>W A S D</td><td>Движение / газ, тормоз, руль</td></tr>
+          <tr><td>SHIFT</td><td>Бег</td></tr>
+          <tr><td>SPACE</td><td>Прыжок / ручной тормоз</td></tr>
+          <tr><td>Z</td><td>Присесть</td></tr>
+          <tr><td>E</td><td>Взаимодействие</td></tr>
+          <tr><td>F</td><td>Сесть / выйти из машины</td></tr>
+          <tr><td>C</td><td>Камера: 3-е / 1-е лицо</td></tr>
+          <tr><td>H</td><td>Фары</td></tr>
+          <tr><td>Мышь</td><td>Обзор</td></tr>
+          <tr><td>ESC</td><td>Меню</td></tr>
+        </table>
+        <div class="buttons"><button data-act="back">Назад</button></div>
+      </div>
+      <p class="note" id="menuNote"></p>
+    </div>
+  </div>
+
+  <div id="dead" class="screen hidden"><h1>ВЫ ПОГИБЛИ</h1><p>Больница взяла $<span id="deadFee">0</span></p></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
