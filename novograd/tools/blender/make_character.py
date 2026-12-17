@@ -32,7 +32,8 @@ def mat(name, color, rough=0.6, metal=0.0, sheen=0.0):
 M = dict(Skin=mat('Skin', (0.62, 0.42, 0.32), 0.5), Jacket=mat('Jacket', (0.03, 0.03, 0.035), 0.45),
          Shirt=mat('Shirt', (0.55, 0.08, 0.08), 0.8), Pants=mat('Pants', (0.06, 0.09, 0.16), 0.85),
          Shoes=mat('Shoes', (0.12, 0.08, 0.05), 0.4), Hair=mat('Hair', (0.03, 0.02, 0.015), 0.7),
-         Eyes=mat('Eyes', (0.02, 0.02, 0.02), 0.1))
+         Eyes=mat('Eyes', (0.02, 0.02, 0.02), 0.1), EyeWhite=mat('EyeWhite', (0.85, 0.83, 0.8), 0.3),
+         Lips=mat('Lips', (0.42, 0.2, 0.17), 0.55))
 
 # ---- skeleton: name -> (head, tail, parent) ; x = character's left, -y = forward
 J = {
@@ -117,6 +118,17 @@ for p in body.data.polygons:
 bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=.105, location=(0, -.015, 1.68))
 head = bpy.context.active_object; head.scale = (.9, 1.02, 1.12)
 bpy.ops.object.transform_apply(scale=True); head.data.materials.append(M['Skin']); bpy.ops.object.shade_smooth()
+# face shape: taper the jaw to a chin, flatten the back of the skull slightly
+bm = bmesh.new(); bm.from_mesh(head.data)
+for v in bm.verts:
+    z = v.co.z
+    if z < 1.665:
+        k = max(0.0, min(1.0, (1.665 - z) / 0.1))
+        v.co.x *= 1 - 0.28 * k
+        if v.co.y < -0.02: v.co.y -= 0.006 * k  # chin forward
+    if v.co.y > 0.04: v.co.y -= (v.co.y - 0.04) * 0.25
+    if abs(z - 1.69) < 0.03 and v.co.y < -0.06: v.co.y += 0.006  # brow ridge / eye sockets
+bm.to_mesh(head.data); bm.free()
 bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=.112, location=(0, -.005, 1.705))
 hair = bpy.context.active_object; hair.scale = (.92, 1.04, 1.0)
 bpy.ops.object.transform_apply(scale=True)
@@ -126,13 +138,23 @@ bm.to_mesh(hair.data); bm.free()
 hair.data.materials.append(M['Hair']); bpy.ops.object.shade_smooth()
 parts = [head, hair]
 for s in (1, -1):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=.013, location=(s * .035, -.105, 1.69))
-    e = bpy.context.active_object; e.data.materials.append(M['Eyes']); parts.append(e)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=.016, location=(s * .036, -.094, 1.69))
+    e = bpy.context.active_object; e.scale = (1, .7, .8); bpy.ops.object.transform_apply(scale=True)
+    e.data.materials.append(M['EyeWhite']); parts.append(e)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6, radius=.0075, location=(s * .036, -.1055, 1.69))
+    e = bpy.context.active_object; e.scale = (1, .5, 1); bpy.ops.object.transform_apply(scale=True)
+    e.data.materials.append(M['Eyes']); parts.append(e)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(s * .037, -.104, 1.713), rotation=(0, s * -.15, 0))
+    e = bpy.context.active_object; e.scale = (.03, .008, .0065); bpy.ops.object.transform_apply(scale=True, rotation=True)
+    e.data.materials.append(M['Hair']); parts.append(e)
     bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=.02, location=(s * .095, -.01, 1.67))
     ear = bpy.context.active_object; ear.scale = (.4, 1, 1.3); bpy.ops.object.transform_apply(scale=True)
     ear.data.materials.append(M['Skin']); parts.append(ear)
 bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=.016, radius2=.004, depth=.04, location=(0, -.118, 1.66), rotation=(math.pi / 2 + .3, 0, 0))
 nose = bpy.context.active_object; nose.data.materials.append(M['Skin']); parts.append(nose)
+bpy.ops.mesh.primitive_torus_add(major_radius=.017, minor_radius=.0045, location=(0, -.103, 1.627), rotation=(math.pi / 2, 0, 0))
+mouth = bpy.context.active_object; mouth.scale = (1.1, 1, .32); bpy.ops.object.transform_apply(scale=True, rotation=True)
+mouth.data.materials.append(M['Lips']); parts.append(mouth)
 # jacket collar
 bpy.ops.mesh.primitive_torus_add(major_radius=.07, minor_radius=.022, location=(0, 0, 1.49))
 col = bpy.context.active_object; col.scale = (1.1, 1, 1); bpy.ops.object.transform_apply(scale=True)
