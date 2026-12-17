@@ -81,6 +81,14 @@ export class Traffic {
         const ti = ai.i + ai.d[0], tj = ai.j + ai.d[1];
         const sig = this.lights.state(ti, tj, ai.d[0] ? 'x' : 'z');
         if (sig === 'red' || (sig === 'yellow' && left > ai.speed * 1.2 + 2)) gap = Math.min(gap, left + 0.5);
+        // left turn: yield to oncoming traffic that is about to cross the junction
+        else if (ai.next[0] === ai.d[1] && ai.next[1] === -ai.d[0] && left < 12) {
+          for (const o of this.owned) {
+            if (o === car || !o.ai || o.ai.phase !== 'seg' || o.ai.d[0] !== -ai.d[0] || o.ai.d[1] !== -ai.d[1]) continue;
+            const ol = SEG - o.ai.s;
+            if (o.ai.i + o.ai.d[0] === ti && o.ai.j + o.ai.d[1] === tj && ol < 35 && o.ai.speed > 1) { gap = Math.min(gap, left + 0.5); break; }
+          }
+        }
       }
       // nearest obstacle ahead in our lane: cars and the player on foot
       const consider = (x, z, len) => {
@@ -98,6 +106,9 @@ export class Traffic {
       ai.speed = Math.max(0, ai.speed);
       ai.braking = ai.speed < prev - 0.02 || (ai.speed < 0.3 && gap < 5);
       ai.s += ai.speed * dt;
+      // gridlock safety valve: a car stuck for long out of the player's sight is recycled
+      ai.stopT = ai.speed < 0.1 ? (ai.stopT || 0) + dt : 0;
+      if (ai.stopT > 30 && Math.hypot(car.pos.x - focus.x, car.pos.z - focus.z) > 60) { this.owned.delete(car); this.remove(car); continue; }
 
       // advance along the lane graph
       if (ai.phase === 'seg' && ai.s >= SEG) {
