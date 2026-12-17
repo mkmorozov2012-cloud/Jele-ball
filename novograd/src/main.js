@@ -212,7 +212,7 @@ function enterCar(car) {
   player.vehicle = car;
   player.mesh.visible = false;
   audio.door();
-  rig.yaw = car.heading;
+  rig.yaw = car.heading; rig.pitch = Math.max(rig.pitch, 0.2);
   hud.toast(`${car.spec.police ? 'Вы угнали полицейскую машину' : 'Вы в машине'}: <b>${car.spec.name}</b>`, 2.5);
 }
 
