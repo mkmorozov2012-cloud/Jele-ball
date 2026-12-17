@@ -20,6 +20,17 @@ export class Environment {
     this.sky = new Sky();
     this.sky.material.uniforms.showSunDisc.value = 1;
     scene.add(this.sky);
+    // Stars: a fixed point cloud on a sphere around the camera, faded in at night.
+    const sp = new Float32Array(2400 * 3);
+    for (let i = 0; i < 2400; i++) {
+      const u = Math.random() * 2 - 1, t = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+      sp.set([r * Math.cos(t), Math.abs(u) * 0.95 + 0.05, r * Math.sin(t)], i * 3);
+    }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    this.stars.frustumCulled = false;
+    this.stars.renderOrder = -1;
+    scene.add(this.stars);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;
@@ -98,6 +109,10 @@ export class Environment {
     u.time.value += dt;
     this.sky.position.copy(camera.position);
     this.sky.scale.setScalar(camera.far * 1.1);
+    this.stars.position.copy(camera.position);
+    this.stars.scale.setScalar(camera.far * 0.9);
+    this.stars.material.opacity = this.night * (1 - this.cloud) * (1 - this.rainAmount) * 0.9;
+    this.stars.visible = this.stars.material.opacity > 0.01;
 
     // The sun light follows the player so the shadow map covers what is on screen.
     const lightDir = elev > 0 ? this._sunDir : this._sunDir.clone().setY(Math.abs(elev) + 0.3).normalize(); // moonlight
