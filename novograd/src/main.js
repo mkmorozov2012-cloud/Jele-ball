@@ -20,6 +20,10 @@ import { Pickups } from './gameplay/pickups.js';
 import { addProps } from './world/props.js';
 import { Hud } from './ui/hud.js';
 import { Minimap } from './ui/minimap.js';
+import { TrafficLights } from './world/trafficLights.js';
+import { Traffic } from './ai/traffic.js';
+import { Pedestrians } from './ai/pedestrians.js';
+import { Police } from './ai/police.js';
 
 const SPAWN = new THREE.Vector3(10, CURB, 30);
 const START_MONEY = 500;
@@ -66,12 +70,23 @@ for (const s of city.carSpots) {
   if (cars.some((c) => Math.hypot(c.pos.x - s.x, c.pos.z - s.z) < 7)) continue;
   spawnCar(rng.pick(s.rich ? RICH : STREET), s.x, s.z, s.h);
 }
+function removeCar(c) {
+  const i = cars.indexOf(c);
+  if (i < 0 || c === player.vehicle) return;
+  cars.splice(i, 1);
+  scene.remove(c.mesh);
+  c.lights.head.dispose?.(); c.lights.tail.dispose?.();
+}
+const lights = new TrafficLights(scene, city.col);
+const traffic = new Traffic({ cars, lights, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar });
+const police = new Police({ cars, col: city.col, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar, hud });
+const peds = new Pedestrians(scene, rng, (ped) => police.crime('ped', 1, ped));
 const headlight = new THREE.SpotLight(0xfff1d6, 0, 70, 0.5, 0.45, 1.2);
 scene.add(headlight, headlight.target);
 
 // ---------- game state ----------
 const state = { mode: 'menu', money: START_MONEY, time: 0, deadTimer: 0, lastHurt: 99, settings: Save.readSettings() };
-window.__game = { player, cars, rig, env, state, input, col: city.col }; // debugging handle
+window.__game = { player, cars, rig, env, state, input, col: city.col, traffic, peds, police, lights }; // debugging handle
 
 function applyQuality() {
   const q = QUALITY[state.settings.quality];
@@ -104,6 +119,7 @@ addEventListener('resize', resize);
 function nearestCar(maxGap = 2.2) {
   let best = null, bd = Infinity;
   for (const c of cars) {
+    if (c.driver === 'cop' || (c.ai && Math.abs(c.speed) > 3)) continue;
     for (const p of c.circles()) {
       const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z) - c.radius;
       if (d < maxGap && d < bd) { bd = d; best = c; }
@@ -113,7 +129,13 @@ function nearestCar(maxGap = 2.2) {
 }
 
 function enterCar(car) {
-  if (car.driver) return;
+  if (car.driver === 'ai') { // carjacking: the driver is thrown out and runs
+    car.ai = null;
+    const e = car.exitPoint();
+    peds.spawnFleeing(e.x, e.z, car.pos);
+    police.crime('jack', 1, car.pos, true);
+  } else if (car.driver) return;
+  if (car.spec.police) police.crime('copcar', 2, car.pos);
   car.driver = 'player';
   player.vehicle = car;
   player.mesh.visible = false;
@@ -147,6 +169,7 @@ function snapshot() {
 }
 
 function restore(s) {
+  police.clear();
   if (player.vehicle) exitCar();
   if (player.vehicle) { player.vehicle.driver = null; player.vehicle = null; player.mesh.visible = true; }
   state.money = s.money ?? START_MONEY;
@@ -240,8 +263,28 @@ function updatePlaying(dt) {
     }
   }
 
-  for (const c of cars) if (c !== player.vehicle && c.vel.lengthSq() > 0.0004) c.update(dt, null, city.col);
-  const impact = Math.max(collideVehicles(cars, player.vehicle), player.vehicle ? player.vehicle.lastImpact : 0);
+  traffic.update(dt, player.pos, player);
+  const pv = player.vehicle;
+  if (police.update(dt, player.pos, pv, pv ? Math.abs(pv.speed) : player.moveSpeed) === 'busted') return bust();
+  for (const c of cars) if (c !== pv && !c.ai && c.driver !== 'cop' && c.vel.lengthSq() > 0.0004) c.update(dt, null, city.col);
+  peds.update(dt, player.pos, cars, pv, city.col);
+  const impact = Math.max(collideVehicles(cars, pv), pv ? pv.lastImpact : 0);
+  for (const c of cars) { // crimes from ramming
+    if (!pv || c.hitBy !== pv) continue;
+    c.hitBy = null;
+    if (c.spec.police && (c.driver === 'cop' || c.ai)) police.crime('copram', 1, c.pos);
+    else if (c.ai || c.driver === 'cop') police.crime('ram', 1, c.pos, true);
+  }
+  if (!pv) { // run over by a car while on foot
+    for (const c of cars) {
+      const sp = Math.abs(c.speed);
+      if (sp < 5 || Math.abs(c.pos.x - player.pos.x) > 5 || Math.abs(c.pos.z - player.pos.z) > 5) continue;
+      if (c.circles().some((p) => Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < c.radius + 0.6)) {
+        if (state.lastHurt > 0.8) hurt(sp * 2.2);
+        player.vel.x = c.vel.x * 0.8; player.vel.z = c.vel.y * 0.8; player.vel.y = 3; player.grounded = false;
+      }
+    }
+  }
   if (player.vehicle && impact > 9) hurt((impact - 9) * 2.5);
 
   // Health: regenerate slowly after 6 s without damage.
@@ -256,12 +299,27 @@ function updatePlaying(dt) {
   } else {
     const p = pickups.nearest(player.pos);
     if (p) promptText = `<b>E</b> — подобрать $${p.amount}`;
-    else { const c = nearestCar(); if (c) promptText = `<b>F</b> — ${c.spec.police ? 'угнать полицейскую' : 'сесть в'} ${c.spec.name}`; }
+    else { const c = nearestCar(); if (c) promptText = `<b>F</b> — ${c.spec.police ? 'угнать полицейскую' : c.driver === 'ai' ? 'угнать' : 'сесть в'} ${c.spec.name}`; }
   }
 }
 
+function bust() {
+  if (state.mode === 'dead') return;
+  const fee = Math.round(state.money * 0.15) + police.level * 100;
+  state.money = Math.max(0, state.money - fee);
+  if (player.vehicle) { player.vehicle.vel.set(0, 0); player.vehicle.driver = null; player.vehicle = null; player.mesh.visible = true; }
+  police.clear();
+  state.mode = 'dead';
+  state.deadTimer = 3.5;
+  hud.showDead(fee, true, true);
+}
+
+// Headless test hook: advance gameplay without rendering.
+window.__game.step = (dt, n = 1) => { for (let k = 0; k < n; k++) { if (state.mode === 'playing') updatePlaying(dt); else if (state.mode === 'dead') updateDead(dt); lights.update(dt); input.endFrame(); } };
+
 function die() {
   if (state.mode === 'dead') return;
+  police.clear();
   const fee = Math.round(state.money * 0.1);
   state.money -= fee;
   if (player.vehicle) { player.vehicle.vel.set(0, 0); player.vehicle.driver = null; player.vehicle = null; player.mesh.visible = true; }
@@ -296,14 +354,16 @@ function frame(timestamp) {
     }
     env.update(dt, player.pos, camera, q);
     pickups.update(dt, state.time);
+    lights.update(dt);
   }
   if (player.vehicle) player.sit();
 
   // Car lights (player car gets a real spotlight).
   const night = env.night > 0.5;
   for (const c of cars) {
-    const on = c === player.vehicle ? c.headlights ?? night : false;
-    c.setLights(on, c === player.vehicle && input.key('KeyS') && c.speed > 0.5, state.time);
+    const on = c === player.vehicle ? c.headlights ?? night : (c.ai || c.driver === 'cop') && night;
+    const braking = c === player.vehicle ? input.key('KeyS') && c.speed > 0.5 : !!c.ai?.braking;
+    c.setLights(on, braking, state.time);
   }
   const pc = player.vehicle;
   if (pc && (pc.headlights ?? night)) {
@@ -323,8 +383,11 @@ function frame(timestamp) {
     hud.update(dt, {
       money: state.money, clock: env.clock, weather: WEATHER_NAMES[env.weather], health: player.health,
       district: DISTRICT_NAMES[districtAt(player.pos.x, player.pos.z)], car: player.vehicle, prompt: promptText,
+      wanted: police.level, seen: police.seen,
     });
     const markers = pickups.items.filter((i) => i.timer <= 0).map((i) => ({ x: i.mesh.position.x, z: i.mesh.position.z, color: '#4cd964', r: 4 }));
+    const flash = Math.floor(state.time * 4) % 2;
+    for (const u of police.units) if (police.level > 0) markers.push({ x: u.car.pos.x, z: u.car.pos.z, color: flash ? '#ff3b30' : '#2f7bff', r: 5 });
     minimap.draw(player.pos.x, player.pos.z, rig.viewYaw, player.vehicle ? player.vehicle.heading : player.facing, markers);
   }
 

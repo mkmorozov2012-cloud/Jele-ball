@@ -6,7 +6,8 @@ export class Hud {
     this.el = { hud: $('hud'), money: $('money'), delta: $('moneyDelta'), clock: $('clock'), weather: $('weather'), health: $('health'),
       speedo: $('speedo'), speed: $('speed'), carname: $('carname'), prompt: $('prompt'), toast: $('toast'), district: $('district'),
       menu: $('menu'), menuMain: $('menuMain'), menuControls: $('menuControls'), note: $('menuNote'), sub: $('menuSub'),
-      play: $('playBtn'), load: $('loadBtn'), quality: $('qualityBtn'), dead: $('dead'), deadFee: $('deadFee') };
+      play: $('playBtn'), load: $('loadBtn'), quality: $('qualityBtn'), dead: $('dead'), deadFee: $('deadFee'), deadTitle: $('deadTitle'), deadWho: $('deadWho'), wanted: $('wanted') };
+    this._stars = $('wanted').children;
     this._money = null;
     this._deltaTimer = 0;
     this._toastTimer = 0;
@@ -38,7 +39,13 @@ export class Hud {
   setQuality(q) { this.el.quality.textContent = 'Графика: ' + QUALITY_NAMES[q]; }
 
   toast(text, seconds = 4) { this.el.toast.innerHTML = text; this.el.toast.classList.remove('hidden'); this._toastTimer = seconds; }
-  showDead(fee, on) { this.el.deadFee.textContent = fee; this.el.dead.classList.toggle('hidden', !on); }
+  showDead(fee, on, busted = false) {
+    this.el.deadFee.textContent = fee;
+    this.el.deadTitle.textContent = busted ? 'АРЕСТОВАН' : 'ВЫ ПОГИБЛИ';
+    this.el.deadWho.textContent = busted ? 'Залог и штраф:' : 'Больница взяла';
+    this.el.dead.classList.toggle('busted', busted);
+    this.el.dead.classList.toggle('hidden', !on);
+  }
 
   update(dt, s) {
     if (this._money !== s.money) {
@@ -54,6 +61,8 @@ export class Hud {
     if ((this._deltaTimer -= dt) <= 0) this.el.delta.style.opacity = 0;
     if (this._toastTimer > 0 && (this._toastTimer -= dt) <= 0) this.el.toast.classList.add('hidden');
     this.el.clock.textContent = s.clock;
+    for (let i = 0; i < 5; i++) this._stars[i].classList.toggle('on', i < s.wanted);
+    this.el.wanted.classList.toggle('flash', s.wanted > 0 && !s.seen);
     this.el.weather.textContent = s.weather;
     this.el.district.textContent = s.district;
     this.el.health.style.width = Math.max(0, s.health) + '%';

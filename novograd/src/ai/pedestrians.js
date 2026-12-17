@@ -1,0 +1,139 @@
+import { characterReady, createCharacter } from '../player/character.js';
+import { GRID, lineAt, ROAD } from '../config.js';
+import { districtOf, groundY } from '../world/city.js';
+
+const INSET = ROAD / 2 + 2.9; // walking line: 2.9 m in from the kerb
+const OUTFIT = {
+  Jacket: ['#2b2f36', '#6b2d2d', '#2f4f3a', '#8a7a5a', '#384a6b', '#5a3d6b', '#c9c2b0', '#1f1f1f', '#a0522d'],
+  Shirt: ['#e8e2d6', '#9e2a2b', '#4a6fa5', '#d9b44a', '#222', '#7a9e7e'],
+  Pants: ['#34495e', '#222', '#5b4a3a', '#7d7f80', '#2c3e50', '#a89f8a'],
+  Hair: ['#1e1510', '#4a3020', '#b08850', '#222', '#777', '#8a4b2a'],
+  Skin: ['#c99a7a', '#e0b896', '#8d5e43', '#a8775a', '#f1cfb0', '#5e3d2c'],
+  Shoes: ['#151515', '#eee', '#5a3a22', '#333'],
+};
+
+// Pedestrians walk loops around the sidewalks of blocks near the player, flee speeding cars
+// and get knocked down when hit. Ejected drivers run away from their stolen car.
+export class Pedestrians {
+  constructor(scene, rng, onHit) {
+    Object.assign(this, { scene, rng, onHit });
+    this.list = [];
+    this.max = 22;
+  }
+
+  _new(x, z) {
+    const c = {};
+    for (const k in OUTFIT) c[k] = this.rng.pick(OUTFIT[k]);
+    const r = createCharacter(c);
+    const s = this.rng.range(0.92, 1.06);
+    r.root.scale.setScalar(s);
+    this.scene.add(r.root);
+    return { r, x, z, h: 0, speed: 0, state: 'walk', timer: 0, walk: this.rng.range(1.1, 1.5), y: groundY(x, z) };
+  }
+
+  _spawnOnBlock(focus) {
+    const bx = Math.floor(this.rng() * GRID), bz = Math.floor(this.rng() * GRID);
+    if (districtOf(bx, bz) === 'park' && this.rng() < 0.5) return;
+    const x0 = lineAt(bx) + INSET, x1 = lineAt(bx + 1) - INSET, z0 = lineAt(bz) + INSET, z1 = lineAt(bz + 1) - INSET;
+    const per = 2 * (x1 - x0) + 2 * (z1 - z0), s = this.rng() * per;
+    const loop = { x0, x1, z0, z1, per, dir: this.rng() < 0.5 ? 1 : -1 };
+    const p = loopPos(loop, s);
+    const d = Math.hypot(p.x - focus.x, p.z - focus.z);
+    if (d < 45 || d > 140) return;
+    const ped = this._new(p.x, p.z);
+    ped.loop = loop; ped.s = s;
+    this.list.push(ped);
+  }
+
+  // A driver pulled out of a car: runs away from `from` for a while, then despawns.
+  spawnFleeing(x, z, from) {
+    if (!characterReady()) return;
+    const ped = this._new(x, z);
+    ped.state = 'free'; ped.timer = 9;
+    ped.h = Math.atan2(x - from.x, z - from.z);
+    this.list.push(ped);
+  }
+
+  _remove(ped) {
+    this.scene.remove(ped.r.root);
+    this.list.splice(this.list.indexOf(ped), 1);
+  }
+
+  update(dt, focus, cars, playerCar, col) {
+    if (!characterReady()) return;
+    if (this.list.filter((p) => p.loop).length < this.max) this._spawnOnBlock(focus);
+    for (const ped of [...this.list]) {
+      const dist = Math.hypot(ped.x - focus.x, ped.z - focus.z);
+      if (dist > 170 || (ped.state === 'down' && (ped.timer -= dt) < 0) || (ped.state === 'free' && (ped.timer -= dt) < 0 && dist > 40)) { this._remove(ped); continue; }
+      if (ped.state === 'down') continue;
+
+      // threats: any fast car close by
+      let threat = null;
+      for (const c of cars) {
+        const dx = ped.x - c.pos.x, dz = ped.z - c.pos.z;
+        if (Math.abs(dx) > 14 || Math.abs(dz) > 14) continue;
+        const sp = Math.abs(c.speed);
+        // hit test against the car's two circles
+        for (const p of c.circles()) {
+          if (sp > 3.5 && Math.hypot(ped.x - p.x, ped.z - p.z) < c.radius + 0.35 && Math.abs(c.pos.y - ped.y) < 1.5) {
+            this._knock(ped, c);
+            if (c === playerCar) this.onHit?.(ped, c);
+            break;
+          }
+        }
+        if (ped.state === 'down') break;
+        if (sp > 6 && (c === playerCar || !c.ai)) threat = c;
+      }
+      if (ped.state === 'down') continue;
+      if (threat && ped.state === 'walk') { ped.state = 'panic'; ped.timer = 5; }
+
+      let speed;
+      if (ped.state === 'free') {
+        speed = 5.5;
+        ped.x += Math.sin(ped.h) * speed * dt; ped.z += Math.cos(ped.h) * speed * dt;
+        const p = { x: ped.x, z: ped.z };
+        const n = col.resolveCircle(p, 0.35, ped.y);
+        if (n) { ped.x = p.x; ped.z = p.z; ped.h += 1.2; }
+      } else {
+        if (ped.state === 'panic' && (ped.timer -= dt) < 0) ped.state = 'walk';
+        if (ped.state === 'panic' && threat) { // run along the loop away from the car
+          const a = loopPos(ped.loop, ped.s + 1), b = loopPos(ped.loop, ped.s - 1);
+          ped.loop.dir = Math.hypot(a.x - threat.pos.x, a.z - threat.pos.z) > Math.hypot(b.x - threat.pos.x, b.z - threat.pos.z) ? 1 : -1;
+        }
+        speed = ped.state === 'panic' ? 5.2 : ped.walk;
+        ped.s = (ped.s + ped.loop.dir * speed * dt + ped.loop.per) % ped.loop.per;
+        const p = loopPos(ped.loop, ped.s), q = loopPos(ped.loop, ped.s + ped.loop.dir * 0.6);
+        ped.x = p.x; ped.z = p.z;
+        const th = Math.atan2(q.x - p.x, q.z - p.z);
+        let dh = th - ped.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+        ped.h += dh * Math.min(1, dt * 8);
+      }
+      ped.y = groundY(ped.x, ped.z);
+      const r = ped.r;
+      r.root.position.set(ped.x, ped.y, ped.z);
+      r.root.rotation.y = ped.h;
+      const a = speed > 3 ? r.play('Run') : r.play('Walk');
+      a.timeScale = speed > 3 ? speed / 4.2 : speed / 1.4;
+      r.mixer.update(dist < 60 ? dt : dt * 1); // keep in sync; cheap enough for ~20 rigs
+    }
+  }
+
+  _knock(ped, car) {
+    ped.state = 'down'; ped.timer = 25;
+    const r = ped.r;
+    r.mixer.stopAllAction();
+    const f = car.forward;
+    ped.x += f.x * 1.6; ped.z += f.y * 1.6;
+    r.root.position.set(ped.x, groundY(ped.x, ped.z) + 0.12, ped.z);
+    r.root.rotation.set(-Math.PI / 2, Math.atan2(f.x, f.y), 0, 'YXZ');
+  }
+}
+
+function loopPos(L, s) {
+  const w = L.x1 - L.x0, d = L.z1 - L.z0;
+  s = ((s % L.per) + L.per) % L.per;
+  if (s < w) return { x: L.x0 + s, z: L.z0 };
+  s -= w; if (s < d) return { x: L.x1, z: L.z0 + s };
+  s -= d; if (s < w) return { x: L.x1 - s, z: L.z1 };
+  s -= w; return { x: L.x0, z: L.z1 - s };
+}

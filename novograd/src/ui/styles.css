@@ -46,3 +46,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
   #menuControls table { font-size: 13px; margin-bottom: 8px; }
   #menuControls td { padding: 2px 12px 2px 0; }
 }
+
+#wanted { font-size: 30px; letter-spacing: 2px; height: 36px; }
+#wanted span { color: rgba(255,255,255,.12); text-shadow: 0 0 2px #000; }
+#wanted span.on { color: #fff; text-shadow: 0 0 6px rgba(255,255,255,.6), 0 0 2px #000; }
+#wanted.flash span.on { animation: wflash .5s steps(2) infinite; }
+@keyframes wflash { 50% { color: rgba(255,255,255,.35); } }
+#dead.busted { background: rgba(0,20,70,.55); }

@@ -158,6 +158,7 @@ export function collideVehicles(cars, focus) {
           // Off-centre hits spin the car a little.
           a.heading += (Math.random() - 0.5) * Math.min(0.3, -rel * 0.01);
           b.heading += (Math.random() - 0.5) * Math.min(0.3, -rel * 0.01);
+          if (-rel > 3) { a.bump = Math.max(a.bump || 0, -rel); b.bump = Math.max(b.bump || 0, -rel); a.hitBy = b; b.hitBy = a; }
           if (a === focus || b === focus) impact = Math.max(impact, -rel);
         }
       }

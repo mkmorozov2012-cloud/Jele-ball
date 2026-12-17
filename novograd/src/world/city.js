@@ -191,10 +191,10 @@ export function buildCity(scene) {
     }
     // Sidewalk furniture: bins at corners, a hydrant, a utility cabinet.
     if (kind !== 'park') {
-      for (const [cx, cz] of [[x0 + 1.3, z0 + 1.3], [x1 - 1.3, z1 - 1.3]]) prop('trash', cx, cz, 0.35, rng() * 6);
+      for (const [cx, cz] of [[x0 + 1.1, z0 + 5], [x1 - 1.1, z1 - 5]]) prop('trash', cx, cz, 0.35, rng() * 6);
       const hx = rng() < 0.5 ? x0 + 1 : x1 - 1;
       prop('hydrant', hx, z0 + (z1 - z0) * rng.range(0.35, 0.6), 0.25, hx < x0 + 2 ? -Math.PI / 2 : Math.PI / 2);
-      if (rng() < 0.6) prop('utility', x0 + (x1 - x0) * rng.range(0.3, 0.6), z1 - 3.2, 0.45, 0);
+      if (rng() < 0.6) prop('utility', x0 + (x1 - x0) * rng.range(0.3, 0.4), z1 - 0.9, 0.45, 0);
     }
     // Kerbside parked cars on the outer lane (right-hand traffic).
     const lx = lineAt(bx), lz = lineAt(bz);
