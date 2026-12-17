@@ -12,7 +12,8 @@ export class Vehicle {
     this.spec = CAR_TYPES[type];
     this.color = color;
     const m = createCarMesh(type, color);
-    Object.assign(this, { mesh: m.group, body: m.body, wheels: m.wheels, lights: m.lights });
+    Object.assign(this, { mesh: m.group, body: m.body, wheels: m.wheels, lights: m.lights, lod: m.lod });
+    this.far = false;
     scene.add(this.mesh);
     this.pos = new THREE.Vector3(x, groundY(x, z), z);
     this.heading = heading;
@@ -25,6 +26,14 @@ export class Vehicle {
     this.lastImpact = 0;
     this.headlightsOn = false;
     this.sync();
+  }
+
+  // Swap to the low-detail mesh at distance.
+  setFar(far) {
+    if (!this.lod || far === this.far) return;
+    this.far = far;
+    this.lod.visible = far; this.body.visible = !far;
+    for (const w of this.wheels) w.pivot.visible = !far;
   }
 
   get forward() { return new THREE.Vector2(Math.sin(this.heading), Math.cos(this.heading)); }

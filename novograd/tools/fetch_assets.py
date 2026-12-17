@@ -1,4 +1,6 @@
-"""Download the CC0 Poly Haven assets NOVOGRAD uses into public/assets/ph (idempotent).
+"""Download the CC0 Poly Haven assets NOVOGRAD uses (idempotent).
+Textures/HDRIs go to public/assets/ph; source models go to tools/cache/models and are turned into
+light game props by tools/blender/decimate_props.py (output: public/assets/props).
 
     python tools/fetch_assets.py
 """
@@ -8,6 +10,7 @@ UA = {'User-Agent': 'novograd-asset-fetch/1.0'}  # the API refuses urllib's defa
 open_url = lambda url: urllib.request.urlopen(urllib.request.Request(url, headers=UA))
 
 ROOT = os.path.join(os.path.dirname(__file__), '..', 'public', 'assets', 'ph')
+CACHE = os.path.join(os.path.dirname(__file__), 'cache')
 TEXTURES = {  # name -> maps to fetch (1k jpg)
     'asphalt_05': ['nor_gl', 'arm'],
     'concrete_pavement': ['diff', 'nor_gl', 'arm'],
@@ -20,7 +23,7 @@ TEXTURES = {  # name -> maps to fetch (1k jpg)
     'leafy_grass': ['diff', 'nor_gl'],
 }
 HDRIS = ['potsdamer_platz', 'venice_sunset', 'shanghai_bund']
-MODELS = ['fire_hydrant', 'metal_trash_can', 'modular_street_seating', 'utility_box_01', 'planter_box_01', 'street_lamp_01']
+MODELS = ['fire_hydrant', 'metal_trash_can', 'utility_box_01', 'planter_box_01', 'street_lamp_01']
 
 
 def get(url, path):
@@ -47,6 +50,6 @@ for name in HDRIS:
     get(files(name)['hdri']['1k']['hdr']['url'], os.path.join(ROOT, 'hdri', f'{name}.hdr'))
 for name in MODELS:
     g = files(name)['gltf']['1k']['gltf']
-    get(g['url'], os.path.join(ROOT, 'models', name, f'{name}.gltf'))
+    get(g['url'], os.path.join(CACHE, 'models', name, f'{name}.gltf'))
     for rel, inc in g['include'].items():
-        get(inc['url'], os.path.join(ROOT, 'models', name, rel))
+        get(inc['url'], os.path.join(CACHE, 'models', name, rel))

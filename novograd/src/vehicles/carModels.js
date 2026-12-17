@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // Blender-made models (tools/blender/make_cars.py). Falls back to the extruded models below if missing.
-const gltfCache = {};
+const gltfCache = {}, lodCache = {};
 export async function loadCarModels() {
   const loader = new GLTFLoader();
   await Promise.all(Object.keys(CAR_TYPES).map(async (k) => {
     try { gltfCache[k] = (await loader.loadAsync(`${import.meta.env.BASE_URL}assets/cars/${k}.glb`)).scene; } catch { /* fallback */ }
+    try { lodCache[k] = (await loader.loadAsync(`${import.meta.env.BASE_URL}assets/cars/${k}_lod.glb`)).scene; } catch { /* no LOD */ }
   }));
 }
 const gltfPaint = new Map();
@@ -30,8 +31,9 @@ function createFromGltf(src, typeKey, color) {
     else if (n === 'Tail') m.material = tail;
     else if (n === 'Siren_Red' || n === 'Siren_Blue') {
       bar = bar || {};
-      m.material = m.material.clone(); m.material.emissiveIntensity = 0;
-      bar[n === 'Siren_Red' ? 'red' : 'blue'] = m.material;
+      const k = n === 'Siren_Red' ? 'red' : 'blue';
+      if (!bar[k]) { bar[k] = m.material.clone(); bar[k].emissiveIntensity = 0; }
+      m.material = bar[k];
     }
   });
   for (const child of src.children) {
@@ -44,7 +46,10 @@ function createFromGltf(src, typeKey, color) {
       const c = child.clone(); remap(c); body.add(c);
     }
   }
-  return { group, body, wheels, lights: { head, tail, bar } };
+  // Decimated single-mesh copy shown at distance (tools/blender/make_car_lods.py).
+  let lod = null;
+  if (lodCache[typeKey]) { lod = lodCache[typeKey].clone(); remap(lod); lod.traverse((m) => { m.castShadow = false; }); lod.visible = false; group.add(lod); }
+  return { group, body, wheels, lod, lights: { head, tail, bar } };
 }
 
 function findMat(root, name) {

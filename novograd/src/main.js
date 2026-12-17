@@ -96,7 +96,7 @@ scene.add(headlight, headlight.target);
 const state = { mode: 'menu', money: START_MONEY, time: 0, deadTimer: 0, lastHurt: 99, settings: Save.readSettings() };
 const economy = new Economy(gameCtx);
 const missions = new Missions(gameCtx);
-window.__game = { player, cars, rig, env, state, input, col: city.col, traffic, peds, police, lights, economy, missions, shop, audio, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
+window.__game = { player, cars, rig, env, state, input, col: city.col, traffic, peds, police, lights, economy, missions, shop, audio, renderer, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
 
 function applyQuality() {
   const q = QUALITY[state.settings.quality];
@@ -430,7 +430,7 @@ function frame(timestamp) {
   const far2 = (q.far + 120) ** 2;
   for (const ch of city.chunks) ch.visible = ch.userData.center.distanceToSquared(camera.position) < far2;
   const carFar2 = Math.min(q.far, 260) ** 2;
-  for (const c of cars) c.mesh.visible = c.pos.distanceToSquared(camera.position) < carFar2;
+  for (const c of cars) { const d2 = c.pos.distanceToSquared(camera.position); c.mesh.visible = d2 < carFar2; c.setFar(d2 > 55 * 55); }
 
   if (state.mode !== 'menu') {
     hud.update(dt, {

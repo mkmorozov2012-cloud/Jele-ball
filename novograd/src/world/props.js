@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// Street props from CC0 Poly Haven models, drawn as one InstancedMesh per model material.
+// Street props (CC0 Poly Haven models decimated by tools/blender/decimate_props.py), one InstancedMesh per material.
 const MODELS = { hydrant: 'fire_hydrant', trash: 'metal_trash_can', utility: 'utility_box_01', planter: 'planter_box_01', parkLamp: 'street_lamp_01' };
 
 async function loadMerged(loader, name) {
-  const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/ph/models/${name}/${name}.gltf`);
+  const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/props/${name}.glb`);
   gltf.scene.updateMatrixWorld(true);
   const byMat = new Map();
   gltf.scene.traverse((o) => {
