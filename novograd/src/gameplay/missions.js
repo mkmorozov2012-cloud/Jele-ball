@@ -21,6 +21,7 @@ function reach(text, pos, { radius = 4, car = null, stop = false } = {}) {
       if (car) {
         const need = typeof car === 'string' ? m.vars[car] : null;
         if (need && !m.ctx.cars.includes(need)) return 'fail:Машина потеряна';
+        if (need?.wrecked) return 'fail:Машина уничтожена';
         if (need ? pv !== need : !pv) { m.hint = need ? 'Вернитесь в машину' : 'Нужна машина'; m.hintTarget = need?.pos; return false; }
       }
       m.hint = null; m.hintTarget = null;
@@ -33,7 +34,7 @@ function reach(text, pos, { radius = 4, car = null, stop = false } = {}) {
 }
 const getIn = (text, key) => ({
   text, radius: 3, target: (m) => m.vars[key].pos,
-  update: (m) => (!m.ctx.cars.includes(m.vars[key]) ? 'fail:Машина потеряна' : m.ctx.player.vehicle === m.vars[key]),
+  update: (m) => (!m.ctx.cars.includes(m.vars[key]) ? 'fail:Машина потеряна' : m.vars[key].wrecked ? 'fail:Машина уничтожена' : m.ctx.player.vehicle === m.vars[key]),
 });
 const loseCops = (text, key = null) => ({
   text, target: () => null,

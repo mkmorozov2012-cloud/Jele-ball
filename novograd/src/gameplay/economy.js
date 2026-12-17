@@ -98,7 +98,7 @@ export class Economy {
     if (Math.abs(car.speed) > 2) return '';
     if (this.bFence.inside(pos)) {
       const price = fenceOffer(car);
-      const bad = car.owned ? 'Свою машину скупка не берёт' : car.spec.police ? 'Полицейские машины здесь не берут' : this.sold.has(car.id) ? 'Эту машину уже предлагали' : this.ctx.police.level > 0 ? 'Сначала оторвитесь от полиции' : '';
+      const bad = car.health < 25 ? 'Эта развалина никому не нужна' : car.owned ? 'Свою машину скупка не берёт' : car.spec.police ? 'Полицейские машины здесь не берут' : this.sold.has(car.id) ? 'Эту машину уже предлагали' : this.ctx.police.level > 0 ? 'Сначала оторвитесь от полиции' : '';
       if (eHit) {
         if (bad) hud.toast(bad, 2.5);
         else { this.sold.add(car.id); this.ctx.money.add(price, 'Продажа машины'); this.ctx.dropCar(car); this.ctx.removeCar(car); }
@@ -120,6 +120,7 @@ export class Economy {
     const here = this.ctx.cars.filter((c) => c.owned && c !== car && Math.hypot(c.pos.x - prop.garage.x, c.pos.z - prop.garage.z) < 6 + prop.slots * 7);
     if (here.length >= prop.slots) { hud.toast(`Гараж полон (${prop.slots} мест)`, 2.5); return; }
     car.owned = true;
+    car.health = 100; // the garage fixes the engine
     // park in the next free slot along the kerb
     const fx = Math.sin(prop.garage.h), fz = Math.cos(prop.garage.h);
     const slot = here.length;

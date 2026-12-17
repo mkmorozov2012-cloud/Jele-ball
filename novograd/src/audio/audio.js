@@ -94,6 +94,7 @@ export class Audio {
     this.burst(0.5 * k, 'bandpass', 3200, 0.35 * k, 0.01, 4); // metal
     if (v > 12) this.burst(0.6, 'highpass', 5000, 0.25, 0.05); // glass
   }
+  boom() { this.burst(1.6, 'lowpass', 300, 1.2); this.tone(40, 1.2, 'sine', 0.9, 0, this.sfx, 25); this.burst(0.8, 'bandpass', 1200, 0.4, 0.05, 0.8); }
   cash() { this.tone(1318, 0.12, 'triangle', 0.15); this.tone(1760, 0.2, 'triangle', 0.15, 0.08); }
   blip() { this.tone(880, 0.1, 'sine', 0.15); this.tone(1320, 0.14, 'sine', 0.12, 0.07); }
   door() { this.burst(0.12, 'lowpass', 400, 0.5); this.tone(90, 0.1, 'sine', 0.2); }

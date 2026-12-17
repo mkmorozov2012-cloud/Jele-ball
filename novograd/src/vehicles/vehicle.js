@@ -14,6 +14,8 @@ export class Vehicle {
     const m = createCarMesh(type, color);
     Object.assign(this, { mesh: m.group, body: m.body, wheels: m.wheels, lights: m.lights, lod: m.lod });
     this.far = false;
+    this.health = 100; // engine: <50 smokes, <25 limps, 0 catches fire and explodes
+    this.wrecked = false;
     scene.add(this.mesh);
     this.pos = new THREE.Vector3(x, groundY(x, z), z);
     this.heading = heading;
@@ -36,6 +38,10 @@ export class Vehicle {
     for (const w of this.wheels) w.pivot.visible = !far;
   }
 
+  damage(v) {
+    if (v > 4 && !this.wrecked) this.health = Math.max(0, this.health - (v - 4) * 2.6);
+  }
+
   get forward() { return new THREE.Vector2(Math.sin(this.heading), Math.cos(this.heading)); }
   get speed() { return this.vel.dot(this.forward); } // signed, m/s
 
@@ -50,7 +56,8 @@ export class Vehicle {
     const s = this.spec;
     const fwd = this.forward, right = new THREE.Vector2(-fwd.y, fwd.x); // at heading 0: fwd +z, right -x
     let vf = this.vel.dot(fwd), vl = this.vel.dot(right);
-    const throttle = ctl ? ctl.throttle : 0, brake = ctl ? ctl.brake : 0, hand = ctl ? ctl.handbrake : (this.driver ? 0 : 1);
+    const dead = this.health <= 0 || this.wrecked;
+    const throttle = ctl && !dead ? ctl.throttle * (this.health < 25 ? 0.55 : 1) : 0, brake = ctl ? ctl.brake : 0, hand = ctl ? ctl.handbrake : (this.driver ? 0 : 1);
 
     if (throttle > 0) vf += s.accel * throttle * Math.max(0, 1 - vf / s.maxSpeed) * dt * (vf < 0 ? 2.5 : 1);
     if (brake > 0) {
@@ -107,6 +114,7 @@ export class Vehicle {
         this.lastImpact = Math.max(this.lastImpact, -vn);
       }
     }
+    this.damage(this.lastImpact);
   }
 
   sync() {
@@ -167,6 +175,7 @@ export function collideVehicles(cars, focus) {
           // Off-centre hits spin the car a little.
           a.heading += (Math.random() - 0.5) * Math.min(0.3, -rel * 0.01);
           b.heading += (Math.random() - 0.5) * Math.min(0.3, -rel * 0.01);
+          a.damage(-rel * 0.8); b.damage(-rel * 0.8);
           if (-rel > 3) { a.bump = Math.max(a.bump || 0, -rel); b.bump = Math.max(b.bump || 0, -rel); a.hitBy = b; b.hitBy = a; }
           if (a === focus || b === focus) impact = Math.max(impact, -rel);
         }

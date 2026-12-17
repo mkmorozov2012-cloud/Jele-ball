@@ -31,6 +31,7 @@ import { Economy } from './gameplay/economy.js';
 import { Missions } from './gameplay/missions.js';
 import { ShopUI } from './ui/shop.js';
 import { Audio } from './audio/audio.js';
+import { Particles } from './fx/particles.js';
 
 const SPAWN = new THREE.Vector3(10, CURB, 30);
 const START_MONEY = 500;
@@ -92,6 +93,41 @@ const shop = new ShopUI();
 const bigmap = new BigMap(document.getElementById('bigmap'), minimap, (p) => { state.waypoint = p; gps.timer = 0; });
 const gps = { timer: 0, line: null };
 const audio = new Audio();
+const fx = new Particles(scene);
+const flash = new THREE.PointLight(0xffa040, 0, 40, 1.5); scene.add(flash);
+const burnt = new THREE.MeshStandardMaterial({ color: '#141210', roughness: 0.95 });
+
+// Damaged engines smoke, dead ones burn and then explode.
+function carEffects(dt) {
+  for (const c of cars) {
+    if (c.wrecked) { if (Math.random() < dt * 3) fx.emit(c.pos.x, c.pos.y + 1, c.pos.z, 'black'); continue; }
+    if (c.health >= 50 || c.pos.distanceToSquared(camera.position) > 150 * 150) continue;
+    const f = c.forward, hx = c.pos.x + f.x * c.spec.L * 0.35, hz = c.pos.z + f.y * c.spec.L * 0.35, hy = c.pos.y + c.spec.H * 0.75;
+    if (c.health > 0) { if (Math.random() < dt * 12) fx.emit(hx, hy, hz, c.health < 25 ? 'black' : 'smoke'); continue; }
+    if (c.ai) { c.ai = null; c.driver = null; }
+    c.fireT = (c.fireT ?? 8) - dt;
+    fx.emit(hx, hy, hz, 'fire', 2); if (Math.random() < dt * 10) fx.emit(hx, hy + 0.5, hz, 'black');
+    if (c.fireT <= 0) explode(c);
+  }
+}
+
+function explode(c) {
+  c.wrecked = true; c.siren = false;
+  c.mesh.traverse((m) => { if (m.isMesh && m.material.name === 'Paint') m.material = burnt; });
+  c.setLights(false, false, 0);
+  c.vel.set(c.vel.x + (Math.random() - 0.5) * 4, c.vel.y + (Math.random() - 0.5) * 4);
+  fx.emit(c.pos.x, c.pos.y + 1, c.pos.z, 'fire', 40); fx.emit(c.pos.x, c.pos.y + 1, c.pos.z, 'spark', 40); fx.emit(c.pos.x, c.pos.y + 1.5, c.pos.z, 'black', 30);
+  flash.position.set(c.pos.x, c.pos.y + 2, c.pos.z); flash.intensity = 400;
+  audio.impact(40); audio.boom?.();
+  if (player.vehicle === c) { dropCar(c); hurt(150); }
+  const d = Math.hypot(player.pos.x - c.pos.x, player.pos.z - c.pos.z);
+  if (d < 8) { hurt(90 * (1 - d / 8)); player.vel.set((player.pos.x - c.pos.x) / (d + 0.1) * 8, 5, (player.pos.z - c.pos.z) / (d + 0.1) * 8); player.grounded = false; }
+  for (const o of cars) {
+    if (o === c) continue;
+    const od = Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z);
+    if (od < 8) { o.health = Math.max(0, o.health - 40 * (1 - od / 8)); o.vel.x += (o.pos.x - c.pos.x) / od * 4; o.vel.y += (o.pos.z - c.pos.z) / od * 4; }
+  }
+}
 const money = { get: () => state.money, add: (n) => { state.money = Math.max(0, state.money + n); if (n > 0) audio.cash(); } };
 const gameCtx = { scene, player, cars, spawnCar: (t, x, z, h, c) => spawnCar(t, x, z, h, c), removeCar, dropCar: (c) => dropCar(c), hud, shop, env, money, police, peds, col: city.col, save: () => saveGame(), audio };
 const headlight = new THREE.SpotLight(0xfff1d6, 0, 70, 0.5, 0.45, 1.2);
@@ -155,7 +191,7 @@ addEventListener('resize', resize);
 function nearestCar(maxGap = 2.2) {
   let best = null, bd = Infinity;
   for (const c of cars) {
-    if (c.driver === 'cop' || (c.ai && Math.abs(c.speed) > 3)) continue;
+    if (c.wrecked || c.driver === 'cop' || (c.ai && Math.abs(c.speed) > 3)) continue;
     for (const p of c.circles()) {
       const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z) - c.radius;
       if (d < maxGap && d < bd) { bd = d; best = c; }
@@ -395,7 +431,7 @@ function bust() {
 }
 
 // Headless test hook: advance gameplay without rendering.
-window.__game.step = (dt, n = 1) => { for (let k = 0; k < n; k++) { if (state.mode === 'playing') updatePlaying(dt); else if (state.mode === 'dead') updateDead(dt); lights.update(dt); input.endFrame(); } };
+window.__game.step = (dt, n = 1) => { for (let k = 0; k < n; k++) { if (state.mode === 'playing') updatePlaying(dt); else if (state.mode === 'dead') updateDead(dt); lights.update(dt); carEffects(dt); fx.update(dt); input.endFrame(); } };
 
 function die() {
   if (state.mode === 'dead') return;
@@ -437,6 +473,9 @@ function frame(timestamp) {
     env.update(dt, player.pos, camera, q);
     pickups.update(dt, state.time);
     lights.update(dt);
+    if (state.mode === 'playing') carEffects(dt);
+    fx.update(dt);
+    flash.intensity *= Math.exp(-dt * 6);
   }
   if (player.vehicle) player.sit();
 

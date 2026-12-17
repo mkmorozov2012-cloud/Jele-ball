@@ -4,7 +4,7 @@ const QUALITY_NAMES = { low: 'Низкая', medium: 'Средняя', high: 'В
 export class Hud {
   constructor() {
     this.el = { hud: $('hud'), money: $('money'), delta: $('moneyDelta'), clock: $('clock'), weather: $('weather'), health: $('health'),
-      speedo: $('speedo'), speed: $('speed'), carname: $('carname'), prompt: $('prompt'), toast: $('toast'), district: $('district'),
+      speedo: $('speedo'), carhp: $('carhp').firstElementChild, speed: $('speed'), carname: $('carname'), prompt: $('prompt'), toast: $('toast'), district: $('district'),
       menu: $('menu'), menuMain: $('menuMain'), menuControls: $('menuControls'), note: $('menuNote'), sub: $('menuSub'),
       play: $('playBtn'), load: $('loadBtn'), quality: $('qualityBtn'), volume: $('volumeBtn'), dead: $('dead'), deadFee: $('deadFee'), deadTitle: $('deadTitle'), deadWho: $('deadWho'), wanted: $('wanted') };
     this._stars = $('wanted').children;
@@ -69,7 +69,7 @@ export class Hud {
     this.el.health.style.width = Math.max(0, s.health) + '%';
     this.el.health.style.background = s.health < 30 ? '#d64541' : '';
     this.el.speedo.classList.toggle('hidden', !s.car);
-    if (s.car) { this.el.speed.textContent = Math.round(Math.abs(s.car.speed) * 3.6); this.el.carname.textContent = s.car.spec.name; }
+    if (s.car) { this.el.speed.textContent = Math.round(Math.abs(s.car.speed) * 3.6); this.el.carname.textContent = s.car.spec.name; this.el.carhp.style.width = s.car.health + '%'; this.el.carhp.style.background = s.car.health < 25 ? '#e04030' : '#f0a030'; }
     this.el.prompt.classList.toggle('hidden', !s.prompt);
     if (s.prompt) this.el.prompt.innerHTML = s.prompt;
   }
