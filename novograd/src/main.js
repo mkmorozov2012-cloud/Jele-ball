@@ -27,6 +27,7 @@ import { Police } from './ai/police.js';
 import { Economy } from './gameplay/economy.js';
 import { Missions } from './gameplay/missions.js';
 import { ShopUI } from './ui/shop.js';
+import { Audio } from './audio/audio.js';
 
 const SPAWN = new THREE.Vector3(10, CURB, 30);
 const START_MONEY = 500;
@@ -85,8 +86,9 @@ const traffic = new Traffic({ cars, lights, rng, spawn: (t, x, z, h) => spawnCar
 const police = new Police({ cars, col: city.col, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar, hud });
 const peds = new Pedestrians(scene, rng, (ped) => police.crime('ped', 1, ped));
 const shop = new ShopUI();
-const money = { get: () => state.money, add: (n) => { state.money = Math.max(0, state.money + n); } };
-const gameCtx = { scene, player, cars, spawnCar: (t, x, z, h, c) => spawnCar(t, x, z, h, c), removeCar, dropCar: (c) => dropCar(c), hud, shop, env, money, police, peds, col: city.col, save: () => saveGame() };
+const audio = new Audio();
+const money = { get: () => state.money, add: (n) => { state.money = Math.max(0, state.money + n); if (n > 0) audio.cash(); } };
+const gameCtx = { scene, player, cars, spawnCar: (t, x, z, h, c) => spawnCar(t, x, z, h, c), removeCar, dropCar: (c) => dropCar(c), hud, shop, env, money, police, peds, col: city.col, save: () => saveGame(), audio };
 const headlight = new THREE.SpotLight(0xfff1d6, 0, 70, 0.5, 0.45, 1.2);
 scene.add(headlight, headlight.target);
 
@@ -94,7 +96,7 @@ scene.add(headlight, headlight.target);
 const state = { mode: 'menu', money: START_MONEY, time: 0, deadTimer: 0, lastHurt: 99, settings: Save.readSettings() };
 const economy = new Economy(gameCtx);
 const missions = new Missions(gameCtx);
-window.__game = { player, cars, rig, env, state, input, col: city.col, traffic, peds, police, lights, economy, missions, shop, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
+window.__game = { player, cars, rig, env, state, input, col: city.col, traffic, peds, police, lights, economy, missions, shop, audio, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
 
 function applyQuality() {
   const q = QUALITY[state.settings.quality];
@@ -147,6 +149,7 @@ function enterCar(car) {
   car.driver = 'player';
   player.vehicle = car;
   player.mesh.visible = false;
+  audio.door();
   rig.yaw = car.heading;
   hud.toast(`${car.spec.police ? 'Вы угнали полицейскую машину' : 'Вы в машине'}: <b>${car.spec.name}</b>`, 2.5);
 }
@@ -168,6 +171,7 @@ function exitCar() {
   if (Math.abs(car.speed) > 8) { hud.toast('Слишком быстро, чтобы выйти', 1.5); return; }
   car.driver = null;
   player.vehicle = null;
+  audio.door();
   const p = car.exitPoint();
   player.pos.copy(p);
   city.col.resolveCircle(player.pos, 0.4, 0);
@@ -249,6 +253,11 @@ hud.bindMenu({
     Save.writeSettings(state.settings);
     applyQuality();
   },
+  volume: () => {
+    const v = state.settings.volume ?? 1, next = v >= 1 ? 0.5 : v > 0 ? 0 : 1;
+    state.settings.volume = next; Save.writeSettings(state.settings);
+    audio.setVolume(next); hud.setVolume(next);
+  },
   newgame: () => {
     restore({ money: START_MONEY, health: 100, time: 10, pos: SPAWN.toArray(), facing: 0, economy: {}, missions: {} });
     hud.toast('Новая игра', 2);
@@ -256,6 +265,10 @@ hud.bindMenu({
   },
 });
 hud.showMenu(false, Save.hasSave());
+addEventListener('pointerdown', () => audio.start());
+addEventListener('keydown', () => audio.start());
+audio.setVolume(state.settings.volume ?? 1);
+hud.setVolume(state.settings.volume ?? 1);
 document.addEventListener('pointerlockchange', () => { if (!input.locked) pause(); });
 addEventListener('keydown', (e) => {
   if (shop.open) { if (e.code === 'Escape' || e.code === 'KeyE') closeShop(); return; }
@@ -281,6 +294,7 @@ function updatePlaying(dt) {
   if (car) {
     const ctl = { throttle: input.key('KeyW') ? 1 : 0, brake: input.key('KeyS') ? 1 : 0, steer: input.axis('KeyD', 'KeyA'), handbrake: input.key('Space') ? 1 : 0 };
     car.update(dt, ctl, city.col);
+    if (input.hit('KeyR')) hud.toast(`📻 ${audio.radioNext()}`, 2);
     if (input.hit('KeyH')) car.headlights = !(car.headlights ?? env.night > 0.5);
     if (input.hit('KeyF')) exitCar();
     player.pos.copy(car.pos);
@@ -315,12 +329,13 @@ function updatePlaying(dt) {
       const sp = Math.abs(c.speed);
       if (sp < 5 || Math.abs(c.pos.x - player.pos.x) > 5 || Math.abs(c.pos.z - player.pos.z) > 5) continue;
       if (c.circles().some((p) => Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < c.radius + 0.6)) {
-        if (state.lastHurt > 0.8) hurt(sp * 2.2);
+        if (state.lastHurt > 0.8) { hurt(sp * 2.2); audio.impact(sp); }
         player.vel.x = c.vel.x * 0.8; player.vel.z = c.vel.y * 0.8; player.vel.y = 3; player.grounded = false;
       }
     }
   }
   if (player.vehicle && impact > 9) hurt((impact - 9) * 2.5);
+  if (impact > 2.5 && state.time - (state.lastBang || 0) > 0.25) { audio.impact(impact); state.lastBang = state.time; }
 
   // Health: regenerate slowly after 6 s without damage.
   state.lastHurt += dt;
@@ -428,6 +443,20 @@ function frame(timestamp) {
     markers.push(...economy.markers(), ...missions.markers());
     for (const u of police.units) if (police.level > 0) markers.push({ x: u.car.pos.x, z: u.car.pos.z, color: flash ? '#ff3b30' : '#2f7bff', r: 5 });
     minimap.draw(player.pos.x, player.pos.z, rig.viewYaw, player.vehicle ? player.vehicle.heading : player.facing, markers);
+  }
+
+  // Audio
+  let sirenDist = 1e9;
+  if (police.level > 0) for (const u of police.units) sirenDist = Math.min(sirenDist, u.car.pos.distanceTo(player.pos));
+  const pcar = player.vehicle, fw = pcar?.forward;
+  audio.update(dt, {
+    mode: state.mode === 'menu' ? 'menu' : state.mode === 'paused' ? 'paused' : pcar ? 'car' : 'foot',
+    car: pcar, throttle: pcar && input.key('KeyW') ? 1 : 0, night: env.night, rain: env.rainAmount, sirenDist,
+    slip: pcar ? Math.abs(pcar.vel.x * -fw.y + pcar.vel.y * fw.x) + (input.key('Space') && Math.abs(pcar.speed) > 5 ? 6 : 0) : 0,
+  });
+  if (!pcar && player.grounded && state.mode === 'playing') {
+    const stride = player.moveSpeed > 4 ? 1.7 : 1.3;
+    if (player.stepDistance - (state.lastStep || 0) > stride) { state.lastStep = player.stepDistance; audio.footstep(player.moveSpeed > 4); }
   }
 
   if (state.settings.quality === 'low') renderer.render(scene, camera);

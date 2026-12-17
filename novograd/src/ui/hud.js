@@ -6,7 +6,7 @@ export class Hud {
     this.el = { hud: $('hud'), money: $('money'), delta: $('moneyDelta'), clock: $('clock'), weather: $('weather'), health: $('health'),
       speedo: $('speedo'), speed: $('speed'), carname: $('carname'), prompt: $('prompt'), toast: $('toast'), district: $('district'),
       menu: $('menu'), menuMain: $('menuMain'), menuControls: $('menuControls'), note: $('menuNote'), sub: $('menuSub'),
-      play: $('playBtn'), load: $('loadBtn'), quality: $('qualityBtn'), dead: $('dead'), deadFee: $('deadFee'), deadTitle: $('deadTitle'), deadWho: $('deadWho'), wanted: $('wanted') };
+      play: $('playBtn'), load: $('loadBtn'), quality: $('qualityBtn'), volume: $('volumeBtn'), dead: $('dead'), deadFee: $('deadFee'), deadTitle: $('deadTitle'), deadWho: $('deadWho'), wanted: $('wanted') };
     this._stars = $('wanted').children;
     this._money = null;
     this._deltaTimer = 0;
@@ -36,6 +36,7 @@ export class Hud {
 
   hideMenu() { this.el.menu.classList.add('hidden'); this.el.hud.classList.remove('hidden'); }
   note(text) { this.el.note.textContent = text; }
+  setVolume(v) { this.el.volume.textContent = 'Звук: ' + Math.round(v * 100) + '%'; }
   setQuality(q) { this.el.quality.textContent = 'Графика: ' + QUALITY_NAMES[q]; }
 
   toast(text, seconds = 4) { this.el.toast.innerHTML = text; this.el.toast.classList.remove('hidden'); this._toastTimer = seconds; }
