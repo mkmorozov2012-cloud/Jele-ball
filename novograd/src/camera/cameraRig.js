@@ -23,6 +23,11 @@ export class CameraRig {
     this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * SENS, -1.2, 1.3);
     const car = player.vehicle;
     const cam = this.camera;
+    // speed feel: wider FOV as the car speeds up
+    const k = car ? THREE.MathUtils.clamp(Math.abs(car.speed) / 40, 0, 1) : 0;
+    const fov = 62 + k * k * 16;
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
+    this.shake = car ? Math.max(0, Math.abs(car.speed) - 28) * 0.0016 : 0;
     player.model.head.visible = !(this.mode === 'first' && !car);
 
     if (car && this.idle > 1.2 && Math.abs(car.speed) > 2) { // swing back behind the car
@@ -61,6 +66,7 @@ export class CameraRig {
     this.dist = d < this.dist ? d : this.dist + (d - this.dist) * Math.min(1, dt * 4);
     cam.position.copy(this._target).addScaledVector(this._dir, this.dist);
     cam.position.y = Math.max(cam.position.y, base.y + 0.3);
+    if (this.shake) { const t = performance.now() * 0.05; cam.position.x += Math.sin(t * 1.7) * this.shake; cam.position.y += Math.sin(t * 2.3) * this.shake; }
     cam.lookAt(this._target);
   }
 
