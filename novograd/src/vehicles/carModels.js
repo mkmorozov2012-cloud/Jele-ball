@@ -1,4 +1,57 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// Blender-made models (tools/blender/make_cars.py). Falls back to the extruded models below if missing.
+const gltfCache = {};
+export async function loadCarModels() {
+  const loader = new GLTFLoader();
+  await Promise.all(Object.keys(CAR_TYPES).map(async (k) => {
+    try { gltfCache[k] = (await loader.loadAsync(`${import.meta.env.BASE_URL}assets/cars/${k}.glb`)).scene; } catch { /* fallback */ }
+  }));
+}
+const gltfPaint = new Map();
+
+function createFromGltf(src, typeKey, color) {
+  const group = new THREE.Group(), body = new THREE.Group();
+  group.add(body);
+  const head = findMat(src, 'Head').clone();
+  const tail = findMat(src, 'Tail').clone();
+  const key = typeKey + color;
+  if (!gltfPaint.has(key)) { const m = findMat(src, 'Paint').clone(); m.color.set(color); gltfPaint.set(key, m); }
+  const paintMat = gltfPaint.get(key);
+  let bar = null;
+  const wheels = [];
+  const remap = (o) => o.traverse((m) => {
+    if (!m.isMesh) return;
+    m.castShadow = m.receiveShadow = true;
+    const n = m.material.name;
+    if (n === 'Paint') m.material = paintMat;
+    else if (n === 'Head') m.material = head;
+    else if (n === 'Tail') m.material = tail;
+    else if (n === 'Siren_Red' || n === 'Siren_Blue') {
+      bar = bar || {};
+      m.material = m.material.clone(); m.material.emissiveIntensity = 0;
+      bar[n === 'Siren_Red' ? 'red' : 'blue'] = m.material;
+    }
+  });
+  for (const child of src.children) {
+    if (child.name.startsWith('Wheel_')) {
+      const pivot = new THREE.Group(); pivot.position.copy(child.position);
+      const spin = child.clone(); spin.position.set(0, 0, 0);
+      remap(spin); pivot.add(spin); group.add(pivot);
+      wheels.push({ pivot, spin, front: child.name[6] === 'F' });
+    } else {
+      const c = child.clone(); remap(c); body.add(c);
+    }
+  }
+  return { group, body, wheels, lights: { head, tail, bar } };
+}
+
+function findMat(root, name) {
+  let found = null;
+  root.traverse((m) => { if (!found && m.isMesh && m.material.name === name) found = m.material; });
+  return found || new THREE.MeshStandardMaterial({ name });
+}
 
 // 10 original vehicles. Units: metres, m/s, m/s^2, kg. Price null = not for sale.
 export const CAR_TYPES = {
@@ -85,6 +138,7 @@ function buildGeometries(key, t) {
 
 // Returns { group, body, wheels: [{pivot, spin, front}], lights: {head, tail, bar} }.
 export function createCarMesh(typeKey, color) {
+  if (gltfCache[typeKey]) return createFromGltf(gltfCache[typeKey], typeKey, color);
   const t = CAR_TYPES[typeKey];
   if (!geoCache.has(typeKey)) geoCache.set(typeKey, buildGeometries(typeKey, t));
   const G = geoCache.get(typeKey);

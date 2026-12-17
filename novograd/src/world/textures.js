@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
 
-// All textures are painted on canvases at startup: no asset downloads, consistent style.
+// Textures are composed on canvases at startup from CC0 photo scans (public/assets/ph, see
+// tools/fetch_assets.py) and the user's photos (public/textures); procedural fallback if missing.
 let anisotropy = 4;
 
 // Photo textures supplied by the user (public/textures). Loaded once before the city is built.
@@ -13,7 +14,29 @@ export function loadPhotos() {
     img.onerror = () => res(); // missing file -> procedural fallback
     img.src = `${import.meta.env.BASE_URL}textures/${file}`;
   });
-  return Promise.all([load('asphalt', 'asphalt.jpg'), load('facade', 'facade_glass.jpg')]);
+  const ph = (name, file) => new Promise((res) => {
+    const img = new Image();
+    img.onload = () => { photos[name] = img; res(); };
+    img.onerror = () => res();
+    img.src = `${import.meta.env.BASE_URL}assets/ph/tex/${file}.jpg`;
+  });
+  const scans = ['asphalt_05', 'concrete_pavement', 'concrete_tile_facade', 'box_profile_metal_sheet', 'white_stucco', 'brick_wall_001', 'beige_wall_001', 'concrete_floor_02', 'leafy_grass'];
+  const jobs = [load('asphalt', 'asphalt.jpg'), load('facade', 'facade_glass.jpg')];
+  for (const n of scans) for (const m of ['diff', 'nor_gl', 'arm']) if (!(m === 'diff' && n === 'asphalt_05') && !(m === 'arm' && n === 'leafy_grass')) jobs.push(ph(`${n}_${m}`, `${n}_${m}`));
+  return Promise.all(jobs);
+}
+
+// A tileable scan as a texture: { map, normalMap, armMap } (missing maps are null).
+export function scan(name, repeat = 1, color = true) {
+  const make = (img, srgb) => {
+    if (!img) return null;
+    const t = new THREE.Texture(img);
+    t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = anisotropy;
+    t.repeat.set(repeat, repeat);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  return { map: color ? make(photos[name + '_diff'], true) : null, normalMap: make(photos[name + '_nor_gl'], false), armMap: make(photos[name + '_arm'], false) };
 }
 
 // Photo facade covers FACADE_PHOTO metres per tile; null when not loaded.
@@ -64,52 +87,78 @@ const FACADES = {
   metal:   { wall: '#7f868a', win: ['#3b464e'], frame: '#5f666a', ww: 0.3, wh: 0.14, metal: true },
 };
 
-export function facade(kind, seed = 1) {
+// Wall scan per facade kind: [scan name, metres per tile, tint].
+const WALL_SCAN = {
+  brick: ['brick_wall_001', 2.2], plaster: ['beige_wall_001', 3], pastel: ['white_stucco', 3], villa: ['white_stucco', 3],
+  office: ['concrete_tile_facade', 4], metal: ['box_profile_metal_sheet', 3],
+};
+
+function tilePhoto(g, img, tilePx, W, H) {
+  for (let x = 0; x < W; x += tilePx) for (let y = 0; y < H; y += tilePx) g.drawImage(img, x, y, tilePx, tilePx);
+}
+
+export function facade(kind, seed = 1, tint = null) {
   const s = FACADES[kind];
   const rng = makeRng(seed);
-  const W = 512, H = 448, cols = 4, rows = 4;
+  const W = 1024, H = 896, cols = 4, rows = 4, PPM = W / FACADE_W; // 64 px per metre
   const [c, g] = canvas(W, H);
   const [ec, eg] = canvas(W, H);
-  g.fillStyle = s.wall; g.fillRect(0, 0, W, H);
+  const [nc, ng] = canvas(W, H);
+  const [rc, rg] = canvas(W, H); // AO / roughness / metalness packed like glTF ARM
+  const sc = WALL_SCAN[kind];
+  const wallDiff = sc && photos[sc[0] + '_diff'];
+  if (wallDiff) {
+    const tp = sc[1] * PPM;
+    tilePhoto(g, wallDiff, tp, W, H);
+    if (tint) { g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over'; }
+    if (photos[sc[0] + '_nor_gl']) tilePhoto(ng, photos[sc[0] + '_nor_gl'], tp, W, H); else { ng.fillStyle = '#8080ff'; ng.fillRect(0, 0, W, H); }
+    if (photos[sc[0] + '_arm']) tilePhoto(rg, photos[sc[0] + '_arm'], tp, W, H); else { rg.fillStyle = '#ffd000'; rg.fillRect(0, 0, W, H); }
+  } else {
+    g.fillStyle = tint || s.wall; g.fillRect(0, 0, W, H);
+    ng.fillStyle = '#8080ff'; ng.fillRect(0, 0, W, H);
+    rg.fillStyle = '#ffd000'; rg.fillRect(0, 0, W, H);
+  }
   eg.fillStyle = '#000'; eg.fillRect(0, 0, W, H);
-  if (s.brick) {
-    for (let y = 0; y < H; y += 6) for (let x = (y / 6) % 2 ? -6 : 0; x < W; x += 14) {
-      g.fillStyle = `rgba(${rng() > 0.5 ? 255 : 0},0,0,${rng() * 0.12})`;
-      g.fillRect(x, y, 13, 5);
-    }
-    g.fillStyle = 'rgba(220,210,200,0.15)';
-    for (let y = 5; y < H; y += 6) g.fillRect(0, y, W, 1);
-  }
-  if (s.metal) {
-    for (let x = 0; x < W; x += 8) { g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x, 0, 2, H); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(x + 3, 0, 2, H); }
-  }
   const cw = W / cols, rh = H / rows;
   for (let r = 0; r < rows; r++) {
     for (let col = 0; col < cols; col++) {
       if (s.metal && r !== 0) continue; // industrial: only one high band of windows
       const ww = s.ribbon ? cw : cw * s.ww, wh = rh * s.wh;
       const x = col * cw + (cw - ww) / 2, y = r * rh + (s.ribbon ? rh * 0.3 : (rh - wh) / 2);
-      g.fillStyle = s.frame; g.fillRect(x - 3, y - 3, ww + 6, wh + 6);
-      const glass = g.createLinearGradient(x, y, x + ww, y + wh);
+      // frame + sill
+      g.fillStyle = s.frame; g.fillRect(x - 6, y - 6, ww + 12, wh + 12);
+      if (!s.ribbon && !s.metal) { g.fillStyle = 'rgba(230,225,215,0.95)'; g.fillRect(x - 12, y + wh + 6, ww + 24, 10); }
+      // glass: sky reflection gradient, interior shadow at the top (reveal depth)
+      const glass = g.createLinearGradient(x, y, x + ww * 0.6, y + wh);
       const base = rng.pick(s.win);
-      glass.addColorStop(0, base); glass.addColorStop(0.55, '#c9d6e0'); glass.addColorStop(0.6, base); glass.addColorStop(1, base);
+      glass.addColorStop(0, '#9fb3c4'); glass.addColorStop(0.35, base); glass.addColorStop(1, base);
       g.fillStyle = glass; g.fillRect(x, y, ww, wh);
-      if (!s.ribbon) { g.fillStyle = s.frame; g.fillRect(x + ww / 2 - 1.5, y, 3, wh); }
+      const rev = g.createLinearGradient(0, y, 0, y + wh * 0.25);
+      rev.addColorStop(0, 'rgba(0,0,0,0.45)'); rev.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rev; g.fillRect(x, y, ww, wh * 0.25);
+      if (rng() < 0.25) { g.fillStyle = 'rgba(235,230,215,0.55)'; g.fillRect(x, y, ww, wh * rng.range(0.2, 0.7)); } // blinds/curtains
+      if (!s.ribbon) { g.fillStyle = s.frame; g.fillRect(x + ww / 2 - 3, y, 6, wh); g.fillRect(x, y + wh * 0.32, ww, 5); }
+      // normals: flat glass, raised frame edges
+      ng.fillStyle = '#8080ff'; ng.fillRect(x - 6, y - 6, ww + 12, wh + 12);
+      ng.fillStyle = '#80a0f0'; ng.fillRect(x - 6, y + wh, ww + 12, 6);
+      ng.fillStyle = '#8060f0'; ng.fillRect(x - 6, y - 6, ww + 12, 6);
+      // glass: AO 1, roughness low, metallic-ish so it mirrors the environment
+      rg.fillStyle = 'rgb(255,25,170)'; rg.fillRect(x, y, ww, wh);
       // Night: ~40% of windows lit, warm or cool, some with blinds.
       if (rng() < 0.42) {
         const warm = rng() < 0.75;
         eg.fillStyle = warm ? `hsl(${35 + rng() * 15},${70 + rng() * 25}%,${55 + rng() * 20}%)` : `hsl(200,${30 + rng() * 30}%,${65 + rng() * 15}%)`;
         eg.fillRect(x, y, ww, wh);
-        if (rng() < 0.3) { eg.fillStyle = 'rgba(0,0,0,0.45)'; for (let b = y; b < y + wh; b += 5) eg.fillRect(x, b, ww, 2); }
+        if (rng() < 0.3) { eg.fillStyle = 'rgba(0,0,0,0.45)'; for (let b = y; b < y + wh; b += 10) eg.fillRect(x, b, ww, 4); }
       }
     }
   }
-  if (s.ribbon || kind === 'glass') { // floor slabs
+  if (s.ribbon) { // floor slabs
     g.fillStyle = 'rgba(0,0,0,0.25)';
-    for (let r = 0; r < rows; r++) g.fillRect(0, r * rh, W, 3);
+    for (let r = 0; r < rows; r++) g.fillRect(0, r * rh, W, 6);
   }
-  noise(g, W, H, 3000, rng);
-  return { map: tex(c), emissiveMap: tex(ec) };
+  if (!wallDiff) noise(g, W, H, 3000, rng);
+  return { map: tex(c), emissiveMap: tex(ec), normalMap: tex(nc, false), armMap: tex(rc, false) };
 }
 
 // Road segment: u spans the 16 m width, v spans 1 dash cycle (repeat along length).

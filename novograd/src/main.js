@@ -14,8 +14,9 @@ import { Environment, WEATHER_NAMES } from './world/environment.js';
 import { Player } from './player/player.js';
 import { CameraRig } from './camera/cameraRig.js';
 import { Vehicle, collideVehicles } from './vehicles/vehicle.js';
-import { CAR_TYPES } from './vehicles/carModels.js';
+import { CAR_TYPES, loadCarModels } from './vehicles/carModels.js';
 import { Pickups } from './gameplay/pickups.js';
+import { addProps } from './world/props.js';
 import { Hud } from './ui/hud.js';
 import { Minimap } from './ui/minimap.js';
 
@@ -32,13 +33,14 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 2600);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.2, 2600);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
 await loadPhotos();
 const city = buildCity(scene);
 const env = new Environment(scene, city);
+await Promise.all([env.loadHdris(renderer), addProps(scene, city.props, city.mats.night), loadCarModels()]);
 const player = new Player(scene);
 const rig = new CameraRig(camera);
 const input = new Input(canvas);

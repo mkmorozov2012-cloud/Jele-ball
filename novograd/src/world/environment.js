@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { DAY_LENGTH } from '../config.js';
 
 const WEATHERS = ['clear', 'cloudy', 'rain', 'clear', 'cloudy'];
@@ -47,6 +48,16 @@ export class Environment {
     scene.add(this.rain);
     this._sunDir = new THREE.Vector3();
     this.fogColor = new THREE.Color();
+  }
+
+  // Image-based lighting from CC0 HDRIs: day, sunset and night city. Picked by sun height.
+  async loadHdris(renderer) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const loader = new HDRLoader();
+    const load = async (n) => { try { const t = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/ph/hdri/${n}.hdr`); const e = pmrem.fromEquirectangular(t).texture; t.dispose(); return e; } catch { return null; } };
+    const [day, dusk, night] = await Promise.all(['potsdamer_platz', 'venice_sunset', 'shanghai_bund'].map(load));
+    pmrem.dispose();
+    if (day && dusk && night) this.hdri = { day, dusk, night };
   }
 
   get clock() {
@@ -98,8 +109,15 @@ export class Environment {
     this.sun.color.setHSL(0.09, 0.4 + dusk * 0.5, 0.75 + day * 0.2 - dusk * 0.15);
     if (this._night > 0.5) this.sun.color.set(0x8aa0d0);
     this.sun.castShadow = quality.shadows && (day > 0.05 || this._night > 0.9);
-    this.hemi.intensity = 0.25 + day * 0.9 * overcast;
-    this.scene.environmentIntensity = 0.15 + day * 0.7;
+    if (this.hdri) {
+      const which = elev > 0.18 ? 'day' : elev > -0.08 ? 'dusk' : 'night';
+      this.scene.environment = this.hdri[which];
+      this.scene.environmentIntensity = { day: 0.9 * overcast, dusk: 0.7, night: 0.25 }[which];
+      this.hemi.intensity = 0.08 + day * 0.3 * overcast;
+    } else {
+      this.hemi.intensity = 0.25 + day * 0.9 * overcast;
+      this.scene.environmentIntensity = 0.15 + day * 0.7;
+    }
 
     // Fog tracks the sky colour at the horizon.
     const dayFog = new THREE.Color(0xb4c8da).lerp(new THREE.Color(0x9aa3ab), this.cloud);

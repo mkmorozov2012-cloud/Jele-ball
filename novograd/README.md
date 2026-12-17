@@ -36,3 +36,8 @@ src/
 
 ## Ещё не сделано (следующие этапы)
 Трафик и пешеходы, светофоры, полиция и розыск (этап 4); миссии (5); покупка машин/недвижимости, гаражи, одежда (6); звук и радио (7).
+
+## Ассеты
+- `public/assets/ph/` — CC0-сканы Poly Haven (текстуры, HDRI, уличные модели). Скачиваются `python tools/fetch_assets.py`.
+- `public/assets/cars/*.glb` — машины, сгенерированные в Blender: `pip install bpy` и затем `python tools/blender/make_cars.py -- public/assets/cars [preview]`.
+- `public/textures/` — текстуры фасада и асфальта от автора проекта.

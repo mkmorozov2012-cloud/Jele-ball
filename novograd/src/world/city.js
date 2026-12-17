@@ -63,6 +63,8 @@ export function buildCity(scene) {
   scene.add(root);
   const chunks = []; // per-block groups, distance-culled by the renderer settings
   const carSpots = [], pickupSpots = [], map = { blocks: [], buildings: [], water: [] };
+  const props = { hydrant: [], trash: [], utility: [], planter: [], parkLamp: [] };
+  const prop = (kind, x, z, r, rot = 0) => { props[kind].push({ x, y: groundY(x, z), z, rot }); col.addCircle(x, z, r, 1.5); };
   const signs = new THREE.Group(); root.add(signs);
 
   // ---------- shared instanced street furniture ----------
@@ -100,8 +102,14 @@ export function buildCity(scene) {
 
   // ---------- ground, roads, highway ----------
   const groundMat = mats.grass.clone();
-  groundMat.map = mats.grass.map.clone(); groundMat.map.repeat.set(600, 600);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000).rotateX(-Math.PI / 2), groundMat);
+  for (const k of ['map', 'normalMap']) if (groundMat[k]) { groundMat[k] = groundMat[k].clone(); groundMat[k].repeat.set(1000, 1000); }
+  // Terrain with a hole under the city slab (the city has its own surfaces).
+  const gShape = new THREE.Shape([new THREE.Vector2(-2500, -2500), new THREE.Vector2(2500, -2500), new THREE.Vector2(2500, 2500), new THREE.Vector2(-2500, 2500)]);
+  const hole = HALF_CITY - ROAD / 2;
+  gShape.holes.push(new THREE.Path([new THREE.Vector2(-hole, -hole), new THREE.Vector2(-hole, hole), new THREE.Vector2(hole, hole), new THREE.Vector2(hole, -hole)]));
+  const gGeo = new THREE.ShapeGeometry(gShape).rotateX(-Math.PI / 2);
+  gGeo.attributes.uv.array.forEach((v, i, a) => (a[i] = v / 5000 + 0.5));
+  const ground = new THREE.Mesh(gGeo, groundMat);
   ground.position.y = -0.03; ground.receiveShadow = true; root.add(ground);
 
   const segLen = BLOCK - ROAD; // 74
@@ -165,7 +173,7 @@ export function buildCity(scene) {
     B.get('sidewalk').top(x0, x1, CURB, z0, z1, 8);
     B.get('concrete').walls(x0, x1, 0, CURB, z0, z1, 4, 4);
     const ix0 = x0 + SIDEWALK, ix1 = x1 - SIDEWALK, iz0 = z0 + SIDEWALK, iz1 = z1 - SIDEWALK;
-    const ctx = { B, rng, col, mats, chunk, signs, tree, map, carSpots, pickupSpots, ix0, ix1, iz0, iz1, bx, bz };
+    const ctx = { B, rng, col, mats, chunk, signs, tree, map, carSpots, pickupSpots, prop, ix0, ix1, iz0, iz1, bx, bz };
     DISTRICTS[kind](ctx);
 
     // Street lights and sidewalk trees around the block.
@@ -180,6 +188,13 @@ export function buildCity(scene) {
         tree(x0 + 1.8, z0 + (z1 - z0) * t - 0.03 * (z1 - z0)); tree(x1 - 1.8, z0 + (z1 - z0) * t - 0.03 * (z1 - z0));
         tree(x0 + (x1 - x0) * t - 0.03 * (x1 - x0), z0 + 1.8); tree(x0 + (x1 - x0) * t - 0.03 * (x1 - x0), z1 - 1.8);
       }
+    }
+    // Sidewalk furniture: bins at corners, a hydrant, a utility cabinet.
+    if (kind !== 'park') {
+      for (const [cx, cz] of [[x0 + 1.3, z0 + 1.3], [x1 - 1.3, z1 - 1.3]]) prop('trash', cx, cz, 0.35, rng() * 6);
+      const hx = rng() < 0.5 ? x0 + 1 : x1 - 1;
+      prop('hydrant', hx, z0 + (z1 - z0) * rng.range(0.35, 0.6), 0.25, hx < x0 + 2 ? -Math.PI / 2 : Math.PI / 2);
+      if (rng() < 0.6) prop('utility', x0 + (x1 - x0) * rng.range(0.3, 0.6), z1 - 3.2, 0.45, 0);
     }
     // Kerbside parked cars on the outer lane (right-hand traffic).
     const lx = lineAt(bx), lz = lineAt(bz);
@@ -221,7 +236,7 @@ export function buildCity(scene) {
 
   root.add(trunks.done(), crowns.done(), poles.done(), lamps.done(), glows.done());
 
-  return { root, chunks, col, mats, carSpots, pickupSpots, map, glowMat, lampMat };
+  return { root, chunks, col, mats, carSpots, pickupSpots, map, glowMat, lampMat, props };
 }
 
 // ---------- district generators ----------
@@ -265,6 +280,7 @@ const DISTRICTS = {
   downtown(ctx) {
     const { B, rng, ix0, ix1, iz0, iz1, bx, bz } = ctx;
     B.get('plaza').top(ix0, ix1, CURB + 0.005, iz0, iz1, 8);
+    for (const t of [0.2, 0.8]) { ctx.prop('planter', ix0 + (ix1 - ix0) * t, iz0 - 0.6, 0.5); ctx.prop('planter', ix0 + (ix1 - ix0) * t, iz1 + 0.6, 0.5); }
     const centerBoost = 1.5 - Math.max(Math.abs(bx - 4.5), Math.abs(bz - 4.5)); // 0 or 1
     const split = rng() < 0.65;
     const subs = split
@@ -397,6 +413,7 @@ const DISTRICTS = {
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
     B.get('path').top(x0 + 2, x1 - 2, CURB + 0.01, cz - 2, cz + 2, 4);
     B.get('path').top(cx - 2, cx + 2, CURB + 0.011, z0 + 2, z1 - 2, 4);
+    for (let t = x0 + 8; t < x1 - 6; t += 14) { ctx.prop('parkLamp', t, cz + 2.6, 0.15); ctx.prop('parkLamp', cx + 2.6, t - x0 + z0, 0.15); }
     const px = cx + 17, pz = cz - 17;
     const pond = new THREE.CircleGeometry(11, 32).rotateX(-Math.PI / 2);
     B.get('water').geometry(pond, new THREE.Matrix4().makeTranslation(px, CURB + 0.02, pz));
