@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { groundY } from '../world/city.js';
+import { characterReady, createCharacter } from './character.js';
 
 const WALK = 2.6, RUN = 6.8, CROUCH = 1.4, JUMP = 5.2, GRAVITY = 18, RADIUS = 0.35;
 
@@ -45,8 +46,14 @@ function buildModel() {
 
 export class Player {
   constructor(scene) {
-    this.model = buildModel();
-    this.mesh = this.model.root;
+    if (characterReady()) { // rigged Blender character with baked clips
+      this.rig = createCharacter();
+      this.mesh = this.rig.root;
+      this.model = { head: this.rig.head || { visible: true } };
+    } else {
+      this.model = buildModel();
+      this.mesh = this.model.root;
+    }
     scene.add(this.mesh);
     this.pos = new THREE.Vector3(10, 0.15, 30);
     this.vel = new THREE.Vector3();
@@ -113,6 +120,7 @@ export class Player {
   }
 
   animate(dt) {
+    if (this.rig) return this.animateRig(dt);
     const m = this.model, v = this.moveSpeed;
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.y = this.facing;
@@ -141,8 +149,22 @@ export class Player {
     }
   }
 
+  animateRig(dt) {
+    const v = this.moveSpeed, r = this.rig;
+    this.mesh.position.copy(this.pos);
+    this.mesh.rotation.y = this.facing;
+    let a;
+    if (!this.grounded) a = r.play('Jump', 0.15);
+    else if (this.crouch) { a = r.play('Crouch'); a.timeScale = v > 0.2 ? v / 0.9 : 0; }
+    else if (v > WALK + 0.8) { a = r.play('Run'); a.timeScale = Math.min(1.6, v / 4.2); }
+    else if (v > 0.3) { a = r.play('Walk'); a.timeScale = Math.min(2, v / 1.4); }
+    else a = r.play('Idle', 0.3);
+    r.mixer.update(dt);
+  }
+
   // Seated pose while driving.
-  sit() {
+  sit(dt = 0) {
+    if (this.rig) { this.rig.play('Sit', 0.1); this.rig.mixer.update(dt); return; }
     const m = this.model;
     m.hips.position.y = 0.5;
     m.spine.rotation.x = -0.1;
