@@ -94,7 +94,7 @@ export class Police {
 
     // Busted: a cop car stopped next to a slow/stationary player while wanted.
     let close = false;
-    if (this.level > 0 && playerSpeed < 1.5) {
+    if (this.level === 1 && playerSpeed < 1.5) { // from 2 stars officers on foot shoot instead of arresting
       for (const u of this.units) if (Math.abs(u.car.speed) < 3 && Math.hypot(u.car.pos.x - target.x, u.car.pos.z - target.z) < 12) close = true;
     }
     this.bustTimer = close ? this.bustTimer + dt : Math.max(0, this.bustTimer - dt);

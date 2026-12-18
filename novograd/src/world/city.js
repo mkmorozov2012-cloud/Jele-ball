@@ -9,7 +9,7 @@ import { signTexture, glowTexture } from './textures.js';
 import { buildRegion, regionY, regionDistrict, terrainY } from './region.js';
 
 const SIDEWALK = 4;
-const SPECIAL = { '2,2': 'park', '7,7': 'park', '5,1': 'park', '1,5': 'gas', '8,4': 'gas', '4,7': 'parking', '6,2': 'parking' };
+const SPECIAL = { '2,2': 'park', '7,7': 'park', '5,1': 'park', '1,5': 'gas', '8,4': 'gas', '4,7': 'parking', '6,2': 'parking', '3,4': 'bank' };
 const SHOPS = [['ПРОДУКТЫ 24', '#1b5e20', '#fff'], ['АПТЕКА', '#ffffff', '#c62828'], ['КОФЕЙНЯ', '#3e2723', '#ffcc80'], ['ШАУРМА', '#e65100', '#fff'],
   ['ЦВЕТЫ', '#ad1457', '#fff'], ['ОПТИКА', '#0d47a1', '#fff'], ['БАР ЯКОРЬ', '#111', '#ffd54f'], ['ЛОМБАРД', '#fdd835', '#111'], ['ПЕКАРНЯ', '#f5e6c8', '#6d4c41']];
 
@@ -23,7 +23,7 @@ export function districtOf(bx, bz) {
   return 'residential';
 }
 
-export const DISTRICT_NAMES = { east: 'Восточный', islet: 'Маячный остров', island: 'Остров Лазурный', airport: 'Аэропорт Новоград', bridge: 'Морской мост', beach: 'Пляж', sea: 'Море', lake: 'Озеро', downtown: 'Деловой центр', residential: 'Старый город', rich: 'Серебряные холмы', industrial: 'Промзона', park: 'Парк', gas: 'Заправка', parking: 'Парковка', outskirts: 'Пригород', highway: 'Кольцевая трасса' };
+export const DISTRICT_NAMES = { bank: 'Банк «Северный»', east: 'Восточный', islet: 'Маячный остров', island: 'Остров Лазурный', airport: 'Аэропорт Новоград', bridge: 'Морской мост', beach: 'Пляж', sea: 'Море', lake: 'Озеро', downtown: 'Деловой центр', residential: 'Старый город', rich: 'Серебряные холмы', industrial: 'Промзона', park: 'Парк', gas: 'Заправка', parking: 'Парковка', outskirts: 'Пригород', highway: 'Кольцевая трасса' };
 
 // Ground height: sidewalks/blocks are raised by CURB, roads and countryside sit at 0.
 export function groundY(x, z) {
@@ -297,6 +297,48 @@ function shopSign(ctx, x, z, len, face) { // face: 'n','s','e','w' (street side)
 }
 
 const DISTRICTS = {
+  // Bank: a walk-in marble hall with a columned portico facing the north street, an office tower behind.
+  bank(ctx) {
+    const { B, col, ix0, ix1, iz0, iz1 } = ctx;
+    B.get('plaza').top(ix0, ix1, CURB + 0.005, iz0, iz1, 8);
+    const cx = (ix0 + ix1) / 2, H = 8, t = 0.5, y0 = CURB, y1 = CURB + H;
+    const hx0 = cx - 14, hx1 = cx + 14, hz0 = iz0 + 8, hz1 = iz0 + 28;
+    const wall = (a0, a1, b0, b1, ya = y0, yb = y1) => { B.get('stone').box(a0, a1, ya, yb, b0, b1, 4); if (ya < CURB + 2) col.addBox(a0, a1, b0, b1, yb); };
+    wall(hx0, hx0 + t, hz0, hz1); wall(hx1 - t, hx1, hz0, hz1); wall(hx0, hx1, hz1 - t, hz1);
+    wall(hx0, cx - 2.5, hz0, hz0 + t); wall(cx + 2.5, hx1, hz0, hz0 + t); wall(cx - 2.5, cx + 2.5, hz0, hz0 + t, y0 + 4.2, y1);
+    // ceiling (faces down, also casts the roof shadow) and roof
+    B.get('stone').quad([hx0, y1, hz0], [hx1, y1, hz0], [hx1, y1, hz1], [hx0, y1, hz1], [0, -1, 0], [[0, 0], [7, 0], [7, 5], [0, 5]]);
+    B.get('roof').top(hx0, hx1, y1 + 0.02, hz0, hz1);
+    B.get('marble').top(hx0 + t, hx1 - t, CURB + 0.012, hz0 + t, hz1 - t, 3);
+    for (let x = hx0 + 4; x < hx1 - 2; x += 6) B.get('ceilLight').box(x - 1.2, x + 1.2, y1 - 0.12, y1 - 0.02, hz0 + 4, hz1 - 4, 4);
+    // counter with brass trim, tellers stand behind it
+    const cz = hz1 - 7;
+    B.get('wood').box(hx0 + 3, hx1 - 3, y0, y0 + 1.1, cz, cz + 0.9, 2);
+    B.get('brass').box(hx0 + 3, hx1 - 3, y0 + 1.1, y0 + 1.16, cz - 0.05, cz + 0.95, 2);
+    col.addBox(hx0 + 3, hx1 - 3, cz, cz + 0.9, 1.1);
+    // vault door on the back wall
+    const vault = new THREE.CylinderGeometry(1.9, 1.9, 0.35, 28).rotateX(Math.PI / 2);
+    B.get('tank').geometry(vault, new THREE.Matrix4().makeTranslation(cx, y0 + 2.4, hz1 - t - 0.17));
+    B.get('brass').geometry(new THREE.CylinderGeometry(0.5, 0.5, 0.2, 16).rotateX(Math.PI / 2), new THREE.Matrix4().makeTranslation(cx, y0 + 2.4, hz1 - t - 0.4));
+    // portico: steps, columns, entablature
+    B.get('stone').box(cx - 11, cx + 11, CURB, CURB + 0.06, hz0 - 4.5, hz0, 3);
+    for (let k = 0; k < 6; k++) {
+      const x = cx - 10 + k * 4;
+      B.get('stone').geometry(new THREE.CylinderGeometry(0.45, 0.52, H, 16), new THREE.Matrix4().makeTranslation(x, y0 + H / 2, hz0 - 3));
+      col.addCircle(x, hz0 - 3, 0.52, H);
+    }
+    B.get('stone').box(cx - 11.5, cx + 11.5, y1, y1 + 1.4, hz0 - 4, hz0 + t, 4);
+    for (const x of [-8, -4, 4, 8, -12.2, 12.2]) B.get('win').box(cx + x - 1.1, cx + x + 1.1, y0 + 1.2, y1 - 1.2, hz0 - 0.04, hz0 + 0.02, 2); // tall front windows
+    B.get('stone').quad([cx - 11.5, y1, hz0 - 4], [cx + 11.5, y1, hz0 - 4], [cx + 11.5, y1, hz0], [cx - 11.5, y1, hz0], [0, -1, 0], [[0, 0], [6, 0], [6, 1], [0, 1]]);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(11, 11 * 96 / 512), new THREE.MeshStandardMaterial({ map: signTexture('БАНК', '#d9d2c3', '#2a2418'), roughness: 0.7 }));
+    sign.position.set(cx, y1 + 0.7, hz0 - 4.02); sign.rotation.y = Math.PI;
+    ctx.signs.add(sign);
+    building(ctx, ix0 + 3, ix1 - 3, hz1 + 4, iz1 - 3, 46, 'office1');
+    ctx.map.bank = { x0: hx0 + t, x1: hx1 - t, z0: hz0 + t, z1: hz1 - t, door: { x: cx, z: hz0 - 2 }, counterZ: cz,
+      tellers: [-8, 0, 8].map((dx) => ({ x: cx + dx, z: cz + 2.2 })), guard: { x: hx0 + 3, z: hz0 + 3 } };
+    ctx.pickupSpots.push(new THREE.Vector3(ix0 + 6, CURB, iz0 + 3));
+  },
+
   downtown(ctx) {
     const { B, rng, ix0, ix1, iz0, iz1, bx, bz } = ctx;
     B.get('plaza').top(ix0, ix1, CURB + 0.005, iz0, iz1, 8);

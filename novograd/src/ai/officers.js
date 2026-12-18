@@ -18,11 +18,17 @@ export class Officers {
     for (let k = 0; k < n; k++) {
       const side = k ? -1 : 1, h = car.heading;
       const x = car.pos.x + Math.cos(h) * side * 1.6, z = car.pos.z - Math.sin(h) * side * 1.6;
-      const r = createCharacter({ ...UNIFORM, Skin: this.rng.pick(['#c99a7a', '#e0b896', '#8d5e43', '#a8775a']) }, this.rng.pick(['M1', 'M2', 'M3', 'M5', 'F1']), false);
-      const gun = gunMesh('pistol');
-      this.scene.add(r.root, gun);
-      this.list.push({ r, gun, x, z, y: groundY(x, z), h, hp: 100, cool: this.rng.range(0.8, 1.6), downT: 0 });
+      this.spawnAt(x, z, h);
     }
+  }
+
+  // One armed officer (or, with `colors`, a bank guard) standing at x,z.
+  spawnAt(x, z, h, colors = UNIFORM) {
+    if (!characterReady()) return;
+    const r = createCharacter({ ...colors, Skin: this.rng.pick(['#c99a7a', '#e0b896', '#8d5e43', '#a8775a']) }, this.rng.pick(['M1', 'M2', 'M3', 'M5', 'F1']), false);
+    const gun = gunMesh('pistol');
+    this.scene.add(r.root, gun);
+    this.list.push({ r, gun, x, z, y: groundY(x, z), h, hp: 100, cool: this.rng.range(0.8, 1.6), downT: 0 });
   }
 
   hurt(o, dmg, dir) {

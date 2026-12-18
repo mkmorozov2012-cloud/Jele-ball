@@ -33,6 +33,7 @@ import { ShopUI } from './ui/shop.js';
 import { Audio } from './audio/audio.js';
 import { Particles } from './fx/particles.js';
 import { Combat } from './gameplay/weapons.js';
+import { Bank } from './gameplay/bank.js';
 import { Officers } from './ai/officers.js';
 
 const SPAWN = new THREE.Vector3(10, CURB, 30);
@@ -142,8 +143,9 @@ const state = { mode: 'menu', money: START_MONEY, time: 0, deadTimer: 0, lastHur
 const economy = new Economy(gameCtx);
 const officers = new Officers(scene, rng);
 const combat = new Combat({ ...gameCtx, camera, rig, input, cars, col: city.col, fx, flash, officers });
+const bank = new Bank({ ...gameCtx, combat, officers, rng }, city.map.bank);
 const missions = new Missions(gameCtx);
-window.__game = { combat, officers, player, cars, rig, env, state, input, col: city.col, bigmap, traffic, peds, police, lights, economy, missions, shop, audio, renderer, scene, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
+window.__game = { bank, combat, officers, player, cars, rig, env, state, input, col: city.col, bigmap, traffic, peds, police, lights, economy, missions, shop, audio, renderer, scene, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
 
 function applyQuality() {
   const q = QUALITY[state.settings.quality];
@@ -257,7 +259,7 @@ function snapshot() {
     pos: [player.pos.x, player.pos.y, player.pos.z], facing: player.facing,
     car: car && !car.owned ? { type: car.type, color: car.color, x: car.pos.x, z: car.pos.z, h: car.heading } : null,
     driving: car?.owned ? [car.pos.x, car.pos.z] : null,
-    economy: economy.serialize(), missions: missions.serialize(), weapons: combat.serialize(),
+    economy: economy.serialize(), missions: missions.serialize(), weapons: combat.serialize(), bank: bank.serialize(),
   };
 }
 
@@ -275,6 +277,7 @@ function restore(s) {
   rig.yaw = player.facing;
   player.vel.set(0, 0, 0);
   economy.load(s.economy);
+  bank.load(s.bank);
   combat.load(s.weapons || { owned: { pistol: { mag: 12, reserve: 24 } }, current: null }); // everyone starts with a pistol
   missions.load(s.missions);
   if (s.driving) { const c = cars.find((c) => c.owned && Math.hypot(c.pos.x - s.driving[0], c.pos.z - s.driving[1]) < 1); if (c) enterCar(c); }
@@ -376,7 +379,8 @@ function updatePlaying(dt) {
     if (input.hit('KeyF')) { const c = nearestCar(); if (c) enterCar(c); }
   }
   const eHit = input.hit('KeyE');
-  const actPrompt = missions.update(dt, state.time, eHit) || economy.update(dt, state.time, eHit && !missions.active) || combat.shopUpdate(state.time, eHit && !missions.active);
+  const bankPrompt = bank.update(dt);
+  const actPrompt = missions.update(dt, state.time, eHit) || economy.update(dt, state.time, eHit && !missions.active) || combat.shopUpdate(state.time, eHit && !missions.active) || bankPrompt;
   combat.update(dt);
   if (shop.open) { openShopMode(); return; }
   if (eHit && !player.vehicle && !actPrompt) {
@@ -525,7 +529,7 @@ function frame(timestamp) {
     });
     const markers = pickups.items.filter((i) => i.timer <= 0).map((i) => ({ x: i.mesh.position.x, z: i.mesh.position.z, color: '#4cd964', r: 4 }));
     const flash = Math.floor(state.time * 4) % 2;
-    markers.push(...economy.markers(), ...combat.markers(), ...missions.markers());
+    markers.push(...economy.markers(), ...combat.markers(), ...bank.markers(), ...missions.markers());
     for (const u of police.units) if (police.level > 0) markers.push({ x: u.car.pos.x, z: u.car.pos.z, color: flash ? '#ff3b30' : '#2f7bff', r: 5 });
     // GPS: route to the mission target, else to the map waypoint
     const tgt = missions.active ? missions.markers()[0] : state.waypoint;
@@ -535,7 +539,7 @@ function frame(timestamp) {
     if (state.waypoint) markers.push({ x: state.waypoint.x, z: state.waypoint.z, color: '#c77dff', r: 7, edge: true });
     const facingNow = player.vehicle ? player.vehicle.heading : player.facing;
     minimap.draw(player.pos.x, player.pos.z, rig.viewYaw, facingNow, markers, gps.line);
-    if (state.mode === 'map') bigmap.draw(player.pos.x, player.pos.z, facingNow, markers, gps.line, [['#ffcc00', 'Миссии'], ['#3fa9ff', 'Автосалон'], ['#c77dff', 'Ателье / метка'], ['#ff9f1c', 'Скупка машин'], ['#4cd964', 'Ваш дом / деньги'], ['#ddd', 'Недвижимость на продажу']]);
+    if (state.mode === 'map') bigmap.draw(player.pos.x, player.pos.z, facingNow, markers, gps.line, [['#ffcc00', 'Миссии'], ['#3fa9ff', 'Автосалон'], ['#c77dff', 'Ателье / метка'], ['#2ec4b6', 'Банк'], ['#e63946', 'Оружейный'], ['#ff9f1c', 'Скупка машин'], ['#4cd964', 'Ваш дом / деньги'], ['#ddd', 'Недвижимость на продажу']]);
   }
 
   // Audio

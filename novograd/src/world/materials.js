@@ -52,6 +52,12 @@ export function createMaterials() {
   m.contGreen = std({ color: '#3f7a3a', roughness: 0.7, metalness: 0.3 });
   m.canopy = std({ color: '#f2f2f2', roughness: 0.5, emissive: '#fff4dd', emissiveIntensity: 0 }); night.push(m.canopy);
   m.red = std({ color: '#c8281e', roughness: 0.5 });
+  m.win = std({ color: '#1b2630', roughness: 0.08, metalness: 0.7 });
+  m.stone = std({ color: '#d9d2c3', roughness: 0.75 });
+  m.marble = std({ color: '#ece8e0', roughness: 0.18, metalness: 0.05 });
+  m.wood = std({ color: '#5a3a24', roughness: 0.55 });
+  m.brass = std({ color: '#b08d45', roughness: 0.3, metalness: 0.9 });
+  m.ceilLight = std({ color: '#ffffff', emissive: '#fff3dc', emissiveIntensity: 1.6 });
   m.beacon = std({ color: '#401010', emissive: '#ff2010', emissiveIntensity: 0 }); night.push(m.beacon); // aviation lights
   m.awning = [std({ color: '#2d6a4f' }), std({ color: '#9d2b2b' }), std({ color: '#1d3557' }), std({ color: '#e09f3e' })];
   m.roadLine = T.roadTexture(2, 16);
