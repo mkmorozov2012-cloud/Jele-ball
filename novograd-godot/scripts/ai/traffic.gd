@@ -84,7 +84,7 @@ func _plan(c: TCar) -> void:
 	c.j += int(h2.z)
 
 func _spawn() -> void:
-	var p := player.global_position if not player.vehicle else player.vehicle.global_position
+	var p: Vector3 = player.global_position if not player.vehicle else player.vehicle.global_position
 	var town: City = null
 	for t in towns:
 		if absf(p.x - t.origin.x) < t.half + 300 and absf(p.z - t.origin.z) < t.half + 300:
@@ -93,7 +93,7 @@ func _spawn() -> void:
 		return
 	var ang := rng.randf() * TAU
 	var dist := rng.randf_range(60.0, R_SPAWN)
-	var q := p + Vector3(cos(ang), 0, sin(ang)) * dist
+	var q: Vector3 = p + Vector3(cos(ang), 0, sin(ang)) * dist
 	var i := clampi(roundi((q.x - town.line_x(0)) / City.BLOCK), 0, town.grid)
 	var j := clampi(roundi((q.z - town.line_z(0)) / City.BLOCK), 0, town.grid)
 	var dirs := [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]
@@ -139,7 +139,7 @@ func _physics_process(dt: float) -> void:
 	_update_lamps()
 	if not player:
 		return
-	var pp := player.global_position if not player.vehicle else player.vehicle.global_position
+	var pp: Vector3 = player.global_position if not player.vehicle else player.vehicle.global_position
 	for k in 3:
 		if cars.size() < MAX_CARS:
 			_spawn()

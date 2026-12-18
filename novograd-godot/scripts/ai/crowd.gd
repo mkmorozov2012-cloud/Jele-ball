@@ -46,7 +46,7 @@ func _corner(town: City, b: int, k: int) -> Vector3:
 	return Vector3(x, City.CURB, z)
 
 func _spawn() -> void:
-	var p := _focus()
+	var p: Vector3 = _focus()
 	var town: City = null
 	for t in towns:
 		if absf(p.x - t.origin.x) < t.half + 100 and absf(p.z - t.origin.z) < t.half + 100:
@@ -54,7 +54,7 @@ func _spawn() -> void:
 	if not town:
 		return
 	var ang := rng.randf() * TAU
-	var q := p + Vector3(cos(ang), 0, sin(ang)) * rng.randf_range(25.0, R_SPAWN)
+	var q: Vector3 = p + Vector3(cos(ang), 0, sin(ang)) * rng.randf_range(25.0, R_SPAWN)
 	var b := town.block_at(q)
 	if b < 0:
 		return
@@ -99,11 +99,11 @@ func alarm(at: Vector3, r: float) -> void:
 func _process(dt: float) -> void:
 	if not player:
 		return
-	var p := _focus()
+	var p: Vector3 = _focus()
 	for k in 2:
 		if peds.size() < MAX_PEDS:
 			_spawn()
-	var car_v := player.vehicle.linear_velocity if player.vehicle else Vector3.ZERO
+	var car_v: Vector3 = player.vehicle.linear_velocity if player.vehicle else Vector3.ZERO
 	var i := 0
 	while i < peds.size():
 		var pe := peds[i]
@@ -117,7 +117,7 @@ func _process(dt: float) -> void:
 			pe.mode = "down"
 			pe.t = 0.0
 			pe.anim.stop()
-			var push := car_v.normalized()
+			var push: Vector3 = car_v.normalized()
 			pe.root.global_position += push * 2.0
 			var tw := create_tween()
 			tw.tween_property(pe.root, "rotation:x", -PI / 2, 0.35)

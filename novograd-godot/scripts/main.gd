@@ -11,6 +11,7 @@ var player := Player.new()
 var rig := CameraRig.new()
 var hud := Hud.new()
 var cars: Array[Car] = []
+var aircraft: Array[Aircraft] = []
 var traffic := Traffic.new()
 var crowd := Crowd.new()
 var _frame := 0
@@ -48,6 +49,7 @@ func _ready() -> void:
 	add_child(crowd)
 	crowd.setup(towns, player, traffic)
 	_spawn_cars()
+	_spawn_aircraft()
 	if _args.has("skyE"):
 		sky.sky_mat.energy_multiplier = float(_args.skyE)
 	if _args.has("amb"):
@@ -75,6 +77,15 @@ func _ready() -> void:
 			cam.global_position = Vector3(float(v[0]), float(v[1]), float(v[2]))
 			cam.rotation = Vector3(float(v[4]), float(v[3]), 0)
 			cam.make_current()
+		if _args.has("pilot"):
+			var a: Aircraft = null
+			for x in aircraft:
+				if x.kind == _args.pilot:
+					a = x
+					break
+			player.global_position = a.global_position + Vector3(3, 0, 0)
+			_enter(a)
+			Input.action_press("run")
 		if _args.has("drive"):
 			var c := _nearest_car(1e9)
 			_enter(c)
@@ -102,6 +113,28 @@ func _spawn_cars() -> void:
 		c.rotation.y = s[1]
 		cars.append(c)
 
+## Planes on the runways, helicopters on the aprons and on the casino roof.
+func _spawn_aircraft() -> void:
+	var spots := [["plane", Vector3(-500, 0, -1140), -PI / 2, Color("#c0392b")], ["heli", Vector3(100, 0, -1050), PI, Color("#1f2a36")],
+		["plane", Vector3(-4450, 0, 1000), -PI / 2, Color("#2980b9")], ["heli", Vector3(-3800, 0, 1040), 0.0, Color("#27ae60")],
+		["plane", Vector3(4180, 0, 1450), -PI / 2, Color("#f39c12")], ["heli", Vector3(4800, 0, 1495), 0.0, Color("#c0392b")],
+		["heli", Vector3(0, City.CURB + 95.2, 1017), 0.0, Color("#111111")]]
+	for s in spots:
+		var a := Aircraft.new()
+		a.setup(s[0], s[3])
+		add_child(a)
+		a.place(s[1] + Vector3(0, 0.3, 0), s[2])
+		aircraft.append(a)
+
+func _nearest_air(r: float) -> Aircraft:
+	var best: Aircraft = null
+	for a in aircraft:
+		var d := a.global_position.distance_to(player.global_position)
+		if d < r and not a.crashed:
+			r = d
+			best = a
+	return best
+
 func _nearest_car(r: float) -> Car:
 	var best: Car = null
 	for c in cars:
@@ -111,13 +144,17 @@ func _nearest_car(r: float) -> Car:
 			best = c
 	return best
 
-func _enter(c: Car) -> void:
+func _enter(c) -> void:
 	if not c:
 		return
 	player.set_driving(c)
 	c.driven = true
 	rig.target = c
-	rig.yaw = atan2(-c.global_basis.z.x, -c.global_basis.z.z) + PI
+	if c is Aircraft:
+		rig.yaw = c.yaw
+		hud.show_toast("Самолёт: Shift газ, Space сброс, W/S нос, A/D крен" if c.kind == "plane" else "Вертолёт: Shift вверх, Space вниз, W/S наклон, A/D поворот", 6)
+	else:
+		rig.yaw = atan2(-c.global_basis.z.x, -c.global_basis.z.z) + PI
 
 ## Pull the driver out of an AI car: it becomes a real drivable car.
 func _steal(tc: Traffic.TCar) -> void:
@@ -135,19 +172,25 @@ func _steal(tc: Traffic.TCar) -> void:
 	hud.show_toast("Угнано: " + Car.SPECS[tc.type].name, 3)
 
 func _exit_car() -> void:
-	var c := player.vehicle
+	var c = player.vehicle
 	c.driven = false
 	player.global_position = c.global_position - c.global_basis.x * (c.spec.W / 2 + 0.8) + Vector3(0, 0.3, 0)
+	if c is Aircraft: # step out next to the cockpit, on the ground below
+		var at: Vector3 = c.global_position + Vector3(-cos(c.yaw), 0, sin(c.yaw)) * 2.5
+		at.y = maxf(at.y, terrain.height(at.x, at.z)) + 0.5
+		player.global_position = at
 	player.set_driving(null)
 	rig.target = player
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("car"):
 		if player.vehicle:
-			if player.vehicle.linear_velocity.length() < 6:
+			if player.vehicle.linear_velocity.length() < 6 or (player.vehicle is Aircraft and player.vehicle.crashed):
 				_exit_car()
 		else:
-			var c := _nearest_car(4.5)
+			var c = _nearest_air(7.0)
+			if not c:
+				c = _nearest_car(4.5)
 			if c:
 				_enter(c)
 			else:
@@ -168,6 +211,9 @@ func _process(_dt: float) -> void:
 	hud.district.text = Terrain.STATES[Terrain.state_index(at.x)] + ("  ·  " + dn if dn != "" else "")
 	hud.clock.text = "%02d:%02d" % [int(sky.time), int(fmod(sky.time, 1.0) * 60)]
 	hud.speed.text = ("%d км/ч" % int(player.vehicle.speed_kmh())) if player.vehicle else ""
+	if player.vehicle is Aircraft:
+		var a: Aircraft = player.vehicle
+		hud.speed.text = "%d км/ч   высота %d м   %s %d%%" % [int(a.speed_kmh()), int(a.global_position.y - maxf(terrain.height(a.global_position.x, a.global_position.z), Terrain.WATER_Y)), "газ" if a.kind == "plane" else "ротор", int(a.throttle * 100)]
 	if _args.has("debug") and Engine.get_process_frames() == 10:
 		var aabb := AABB()
 		for mi in player.model.find_children("*", "MeshInstance3D", true, false):
@@ -177,6 +223,17 @@ func _process(_dt: float) -> void:
 		print("sun dir ", -sky.sun.global_basis.z, " energy ", sky.sun.light_energy)
 		print("car0 ", cars[0].global_position, " ", cars[0].type)
 		get_tree().quit()
+	if _args.has("pilot") and player.vehicle is Aircraft:
+		var pf := Engine.get_physics_frames()
+		var a: Aircraft = player.vehicle
+		if a.kind == "plane":
+			if pf == 900: Input.action_press("back")
+			if pf == 960: Input.action_release("back")
+			if pf == 1000: Input.action_release("run")
+		else:
+			if pf == 400: Input.action_release("run"); Input.action_press("forward")
+		if pf % 150 == 0:
+			print("pilot pf=", pf, " pos=", a.global_position.snapped(Vector3.ONE * 0.1), " v=", int(a.speed_kmh()), " pitch=", snappedf(a.pitch, 0.01), " crashed=", a.crashed, " floor=", a.is_on_floor())
 	if _args.has("shot"):
 		_frame += 1
 		var frames: PackedStringArray = _args.get("frames", "40").split(",")

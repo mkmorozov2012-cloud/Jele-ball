@@ -11,7 +11,7 @@ var model: Node3D
 var anim: AnimationPlayer
 var facing := 0.0
 var view_yaw := 0.0          # camera yaw, set by the camera rig
-var vehicle: Car = null
+var vehicle = null           # Car or Aircraft
 var health := 100.0
 
 func _ready() -> void:
@@ -71,7 +71,7 @@ func _play(n: String, speed: float) -> void:
 		anim.play(n, 0.2)
 	anim.speed_scale = speed
 
-func set_driving(car: Car) -> void:
+func set_driving(car) -> void:
 	vehicle = car
 	visible = car == null
 	for c in get_children():
