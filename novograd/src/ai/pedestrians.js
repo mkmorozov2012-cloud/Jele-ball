@@ -1,14 +1,14 @@
-import { characterReady, createCharacter, applyOutfit } from '../player/character.js';
+import { characterReady, createCharacter, applyOutfit, setBody, BODIES } from '../player/character.js';
 import { GRID, lineAt, ROAD } from '../config.js';
 import { districtOf, groundY } from '../world/city.js';
 
 const INSET = ROAD / 2 + 2.9; // walking line: 2.9 m in from the kerb
 const OUTFIT = {
-  Jacket: ['#2b2f36', '#6b2d2d', '#2f4f3a', '#8a7a5a', '#384a6b', '#5a3d6b', '#c9c2b0', '#1f1f1f', '#a0522d'],
+  Jacket: ['#2b2f36', '#6b2d2d', '#2f4f3a', '#8a7a5a', '#384a6b', '#5a3d6b', '#4a4f57', '#1f1f1f', '#a0522d'],
   Shirt: ['#e8e2d6', '#9e2a2b', '#4a6fa5', '#d9b44a', '#222', '#7a9e7e'],
   Pants: ['#34495e', '#222', '#5b4a3a', '#7d7f80', '#2c3e50', '#a89f8a'],
   Hair: ['#1e1510', '#4a3020', '#b08850', '#222', '#777', '#8a4b2a'],
-  Skin: ['#c99a7a', '#e0b896', '#8d5e43', '#a8775a', '#f1cfb0', '#5e3d2c'],
+  Skin: ['#c99a7a', '#e0b896', '#a8775a', '#f1cfb0', '#d7a98a'],
   Shoes: ['#151515', '#eee', '#5a3a22', '#333'],
 };
 
@@ -25,9 +25,13 @@ export class Pedestrians {
   _new(x, z) {
     const c = {};
     for (const k in OUTFIT) c[k] = this.rng.pick(OUTFIT[k]);
+    const body = this.rng.pick(BODIES), long = body[0] === 'F' ? this.rng() < 0.8 : this.rng() < 0.08;
+    if (body[1] === '2') { c.Skin = this.rng.pick(['#5e3d2c', '#7a4e36', '#4a2f22']); c.Hair = '#141010'; } // african
+    else if (body[1] === '3') { c.Skin = this.rng.pick(['#d9b48f', '#c9a07a']); c.Hair = '#121212'; } // asian
+    else if (body === 'M6' || body === 'F5') c.Hair = this.rng.pick(['#8a8a8a', '#b5b5b0', '#5a5a5a']); // older
     let r = this.pool.pop();
-    if (r) { applyOutfit(r.root, c); r.root.rotation.set(0, 0, 0); r.stop(); } else r = createCharacter(c);
-    const s = this.rng.range(0.92, 1.06);
+    if (r) { applyOutfit(r.root, c); setBody(r.root, body, long); r.root.rotation.set(0, 0, 0); r.stop(); } else r = createCharacter(c, body, long);
+    const s = this.rng.range(0.96, 1.04); // body height already varies by type
     r.root.scale.setScalar(s);
     this.scene.add(r.root);
     return { r, x, z, h: 0, speed: 0, state: 'walk', timer: 0, walk: this.rng.range(1.1, 1.5), y: groundY(x, z) };
