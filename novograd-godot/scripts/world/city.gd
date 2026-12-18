@@ -150,6 +150,18 @@ func _materials() -> void:
 	mats.trim = _pbr("concrete_floor_02", 2.0, Color(0.85, 0.84, 0.8))
 	mats.hvac = _pbr("box_profile_metal_sheet", 1.5, Color(0.6, 0.62, 0.64))
 	mats.tank = _pbr("concrete_floor_02", 2.0, Color(0.45, 0.38, 0.3))
+	mats.door = _pbr("box_profile_metal_sheet", 1.0, Color(0.28, 0.16, 0.09))
+	mats.garage = _pbr("box_profile_metal_sheet", 0.6, Color(0.9, 0.9, 0.88))
+	mats.hedge = _pbr("leafy_grass", 1.2, Color(0.35, 0.55, 0.25))
+	mats.house_b_trim = _pbr("brick_wall_001", 1.5)
+	var pool := StandardMaterial3D.new()
+	pool.albedo_color = Color(0.05, 0.45, 0.6)
+	pool.roughness = 0.02
+	pool.metallic = 0.1
+	pool.emission_enabled = true
+	pool.emission = Color(0.02, 0.25, 0.35)
+	pool.emission_energy_multiplier = 0.6
+	mats.pool = pool
 	var aw := StandardMaterial3D.new()
 	aw.vertex_color_use_as_albedo = true
 	aw.roughness = 0.85
@@ -284,6 +296,63 @@ func _building(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: flo
 			for c in [Vector2(x0 + 0.5, z0 + 0.5), Vector2(x1 - 0.5, z1 - 0.5)]:
 				B.box("redlight", c.x - 0.25, c.x + 0.25, roof_y + 1.1, roof_y + 1.5, c.y - 0.25, c.y + 0.25)
 
+## Porch, door, garage + driveway, front path, hedge with a gap, chimney, mailbox, optional back-yard pool.
+## f = -1: the house faces -z (street at z = street_z), f = +1: faces +z.
+func _house_extras(B: MeshBuilder, body: StaticBody3D, cx: float, cz: float, w: float, d: float, h: float, f: float, street_z: float, plot_w: float, pool: bool) -> void:
+	var front := cz + f * d / 2
+	var y := CURB
+	var z_out := func(a: float, b: float) -> Array: return [minf(front + f * a, front + f * b), maxf(front + f * a, front + f * b)]
+	# porch: deck, two posts, a small roof
+	var pz: Array = z_out.call(0.0, 2.4)
+	B.box("trim", cx - 2.2, cx + 2.2, y, y + 0.35, pz[0], pz[1])
+	for px in [cx - 2.0, cx + 2.0]:
+		var qz: Array = z_out.call(2.1, 2.3)
+		B.box("trim", px - 0.1, px + 0.1, y + 0.35, y + 2.9, qz[0], qz[1])
+	B.box("trim", cx - 2.4, cx + 2.4, y + 2.9, y + 3.1, pz[0] - 0.1, pz[1] + 0.1)
+	var dz: Array = z_out.call(-0.02, 0.06)
+	B.box("door", cx - 0.5, cx + 0.5, y + 0.35, y + 2.45, dz[0], dz[1])
+	# front path to the sidewalk
+	var path_z := [minf(front, street_z), maxf(front, street_z)]
+	B.top("plaza", cx - 0.7, cx + 0.7, y + 0.01, path_z[0], path_z[1])
+	# garage on the side with a driveway
+	var gs := 1.0 if rng.randf() < 0.5 else -1.0
+	var gx0 := cx + w / 2 if gs > 0 else cx - w / 2 - 4.6
+	var gx1 := gx0 + 4.6
+	var has_garage := absf((gx0 + gx1) / 2 - cx) + 2.3 < plot_w / 2 - 0.3
+	if has_garage:
+		var gz: Array = [minf(front, front - f * 6.5), maxf(front, front - f * 6.5)]
+		B.walls("trim", gx0, gx1, y, y + 3.0, gz[0], gz[1])
+		B.top("roof", gx0, gx1, y + 3.0, gz[0], gz[1])
+		var gd: Array = z_out.call(-0.02, 0.05)
+		B.box("garage", gx0 + 0.4, gx1 - 0.4, y, y + 2.4, gd[0], gd[1])
+		B.top("lot", gx0 + 0.3, gx1 - 0.3, y + 0.008, path_z[0], path_z[1])
+		_box_col(body, gx0, gx1, 0, y + 3.0, gz[0], gz[1])
+	# hedge along the street with gaps for the path and the driveway
+	var hz: Array = [minf(street_z - f * 0.3, street_z - f * 1.0), maxf(street_z - f * 0.3, street_z - f * 1.0)]
+	var hx0 := cx - plot_w / 2 + 0.6
+	var hx1 := cx + plot_w / 2 - 0.6
+	for seg in [[hx0, cx - 1.2], [cx + 1.2, hx1]]:
+		var a: float = seg[0]
+		var b: float = seg[1]
+		if has_garage and gx1 > a and gx0 < b:
+			if gx0 - a > 1.0:
+				B.box("hedge", a, gx0, y, y + 1.1, hz[0], hz[1])
+			if b - gx1 > 1.0:
+				B.box("hedge", gx1, b, y, y + 1.1, hz[0], hz[1])
+		elif b - a > 1.0:
+			B.box("hedge", a, b, y, y + 1.1, hz[0], hz[1])
+	# mailbox by the path
+	B.box("trim", cx + 1.0, cx + 1.08, y, y + 1.0, hz[0], hz[0] + 0.08)
+	B.box("door", cx + 0.85, cx + 1.25, y + 1.0, y + 1.3, hz[0] - 0.1, hz[0] + 0.25)
+	# chimney through the roof
+	var chx := cx + rng.randf_range(-w * 0.3, w * 0.3)
+	B.box("house_b_trim", chx - 0.45, chx + 0.45, y + h - 1.0, y + h + minf(w, d) * 0.32 + 1.0, cz - 0.45 - f * d * 0.15, cz + 0.45 - f * d * 0.15)
+	# back-yard pool with a stone edge
+	if pool:
+		var bz := cz - f * (d / 2 + 6.0)
+		B.box("trim", cx - 4.3, cx + 4.3, y, y + 0.25, bz - 2.3, bz + 2.3)
+		B.top("pool", cx - 4.0, cx + 4.0, y + 0.26, bz - 2.0, bz + 2.0)
+
 const AWNINGS := [Color(0.6, 0.08, 0.06), Color(0.08, 0.25, 0.15), Color(0.1, 0.15, 0.4), Color(0.75, 0.55, 0.15), Color(0.2, 0.2, 0.22), Color(0.85, 0.85, 0.8)]
 
 ## A rectangular ring of boxes around (x0..x1, z0..z1): thickness th inwards-from-edge, sticking out by `out`.
@@ -391,7 +460,9 @@ func _block(bx: int, bz: int) -> void:
 				var d := rng.randf_range(11, 16)
 				var cx := qx + (ix1 - ix0) / 4
 				var cz := qz + (iz1 - iz0) / 4
-				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, rng.randf_range(6.5, 10), "villa", false, "slate" if k % 2 else "tiles")
+				var vh := rng.randf_range(6.5, 10)
+				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, vh, "villa", false, "slate" if k % 2 else "tiles")
+				_house_extras(B, body, cx, cz, w, d, vh, -1.0 if k < 2 else 1.0, iz0 if k < 2 else iz1, (ix1 - ix0) / 2.0, rng.randf() < 0.7)
 				_tree_xf.append(_tree_at(cx + w / 2 + 4, cz))
 				_tree_xf.append(_tree_at(cx - w / 2 - 4, cz + 3))
 		"industrial":
@@ -427,10 +498,12 @@ func _block(bx: int, bz: int) -> void:
 				var cw := (ix1 - ix0) / 3.0
 				var cx := ix0 + cw * (k % 3 + 0.5)
 				var cz := iz0 + 12.0 if k < 3 else iz1 - 12.0
-				var w := rng.randf_range(10, 15)
+				var w := rng.randf_range(9, 12)
 				var d := rng.randf_range(8, 11)
 				var mat: String = ["villa", "house_s", "house_b"][rng.randi() % 3]
-				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, rng.randf_range(5.5, 7.0), mat, false, "slate" if style == "ski" or rng.randf() < 0.4 else "tiles")
+				var hh := rng.randf_range(5.5, 7.0)
+				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, hh, mat, false, "slate" if style == "ski" or rng.randf() < 0.4 else "tiles")
+				_house_extras(B, body, cx, cz, w, d, hh, -1.0 if k < 3 else 1.0, iz0 if k < 3 else iz1, cw, rng.randf() < 0.25)
 				if rng.randf() < 0.7:
 					_tree_xf.append(_tree_at(cx + rng.randf_range(-cw / 2 + 3, cw / 2 - 3), (iz0 + iz1) / 2 + rng.randf_range(-6, 6)))
 		"nightlife":

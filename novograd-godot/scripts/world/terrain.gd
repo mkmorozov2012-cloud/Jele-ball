@@ -41,7 +41,7 @@ var tree_var := PackedInt32Array()
 ## Baked height (r) and grass density (g) on the STEP grid, used by the grass shader.
 const HW := int((X1 - X0) / STEP) + 1
 const HH := int((Z1 - Z0) / STEP) + 1
-var hmap := Image.create_empty(HW, HH, false, Image.FORMAT_RGF)
+var hmap := Image.create_empty(HW, HH, false, Image.FORMAT_RGBF)
 var hmap_tex: ImageTexture
 var _last_flat := 0.0
 
@@ -153,7 +153,7 @@ func _chunk(cx0: float, cz0: float, mat: Material) -> void:
 					g = 0.0
 				if hv < 0.2:
 					g = 0.0
-				hmap.set_pixel(gi, gj, Color(hv, g, 0))
+				hmap.set_pixel(gi, gj, Color(hv, g, _last_flat))
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var idx := PackedInt32Array()
@@ -282,3 +282,48 @@ func _scatter_trees() -> void:
 		tree_xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), Vector3(x, h - 0.2, z)))
 		tree_var.append(v)
 	Trees.build(self, tree_xf, tree_var, 800.0, true)
+	_scatter_small(rng)
+
+## Bushes on meadows and forest edges, boulders everywhere natural (many more on steep and high ground).
+## Bilinear height / flat mask from the baked map (much cheaper than height()).
+func baked(x: float, z: float) -> Color:
+	var fx := clampf((x - X0) / STEP, 0.0, HW - 1.001)
+	var fz := clampf((z - Z0) / STEP, 0.0, HH - 1.001)
+	var i := int(fx)
+	var j := int(fz)
+	var tx := fx - i
+	var tz := fz - j
+	return hmap.get_pixel(i, j).lerp(hmap.get_pixel(i + 1, j), tx).lerp(hmap.get_pixel(i, j + 1).lerp(hmap.get_pixel(i + 1, j + 1), tx), tz)
+
+func _scatter_small(rng: RandomNumberGenerator) -> void:
+	var bushes: Array = [[], [], []]
+	var rocks: Array = [[], [], []]
+	for i in 900000:
+		var x := rng.randf_range(X0 + 50, X1 - 50)
+		var z := rng.randf_range(Z0 + 50, Z1 - 50)
+		var bk := baked(x, z)
+		if bk.b > 0.1:
+			continue
+		var h := bk.r
+		if h < 0.6:
+			continue
+		var s := state_index(x)
+		var slope := absf(baked(x + 4.0, z).r - h) + absf(baked(x, z + 4.0).r - h)
+		var r := rng.randf()
+		if r < 0.012 + slope * 0.01 + (0.02 if s == 2 and h > 150.0 else 0.0):
+			var sc := rng.randf_range(0.4, 2.6) * (1.6 if s == 2 else 1.0)
+			var b := Basis(Vector3(rng.randf(), rng.randf(), rng.randf()).normalized(), rng.randf() * TAU)
+			b = b.scaled(Vector3(sc, sc * rng.randf_range(0.6, 1.0), sc))
+			rocks[rng.randi() % 3].append(Transform3D(b, Vector3(x, h - 0.15 * sc, z)))
+		elif s != 2:
+			if r < 0.12 and (s != 1 or z < 1000.0) and _detail.get_noise_2d(x * 0.3, z * 0.3) > -0.25:
+				var sc := rng.randf_range(0.6, 1.5)
+				bushes[rng.randi() % 3].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), Vector3(x, h - 0.1, z)))
+	for v in 3:
+		var a: Array[Transform3D] = []
+		a.assign(rocks[v])
+		Props.scatter_tiled(self, Props.rock(v + 7), a, 400.0, 900.0)
+		var b: Array[Transform3D] = []
+		b.assign(bushes[v])
+		Props.scatter_tiled(self, Props.bush(v + 11), b, 400.0, 450.0)
+	print("scatter: rocks ", rocks[0].size() * 3, " bushes ", bushes[0].size() * 3)

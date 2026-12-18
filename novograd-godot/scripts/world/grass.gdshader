@@ -11,6 +11,7 @@ uniform float spacing;
 
 varying float tip;
 varying vec3 base_col;
+varying vec3 flower;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -51,10 +52,15 @@ void vertex() {
 	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.6));
 	base_col = texture(grass_albedo, xz / 3.0).rgb * vec3(0.62, 0.9, 0.45);
 	base_col *= mix(0.85, 1.15, r3);
+	// wildflowers: a few clumps get coloured tips, in patches
+	float fl = step(0.93, hash(cell + 7.7)) * step(0.55, hash(floor(xz / 14.0) + 3.1));
+	float fc = hash(cell + 2.2);
+	flower = fl * (fc < 0.33 ? vec3(0.95, 0.9, 0.85) : (fc < 0.66 ? vec3(0.95, 0.8, 0.15) : vec3(0.55, 0.35, 0.85)));
 }
 
 void fragment() {
 	vec3 col = mix(base_col * 0.55, base_col * vec3(1.15, 1.2, 0.95) + vec3(0.02, 0.03, 0.0), tip);
+	if (flower.r + flower.g > 0.0 && tip > 0.82) col = flower;
 	ALBEDO = col;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.3;

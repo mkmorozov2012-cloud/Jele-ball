@@ -248,3 +248,81 @@ static func shelter() -> ArrayMesh:
 		st.commit(mesh)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, extra.surface_get_material(0))
 	return mesh
+
+## Lumpy boulder: a sphere pushed in and out by noise, triplanar rock texture.
+static func rock(seed_: int) -> ArrayMesh:
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 1.4
+	sm.radial_segments = 14
+	sm.rings = 8
+	var arr := sm.get_mesh_arrays()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n := FastNoiseLite.new()
+	n.seed = seed_
+	n.frequency = 0.9
+	for i in v.size():
+		var p := v[i]
+		var k := 1.0 + n.get_noise_3dv(p * 1.3) * 0.35
+		p *= k
+		p.y = maxf(p.y, -0.25)   # flat-ish bottom sunk into the ground
+		v[i] = p
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = null
+	arr[Mesh.ARRAY_TANGENT] = null
+	var st := SurfaceTool.new()
+	st.create_from_arrays(arr)
+	st.generate_normals()
+	var mesh := st.commit()
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/tex/rock_face_03_diff.jpg")
+	m.normal_enabled = true
+	m.normal_texture = load("res://assets/tex/rock_face_03_nor_gl.jpg")
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	m.albedo_color = Color(0.8, 0.78, 0.74)
+	m.roughness = 0.9
+	mesh.surface_set_material(0, m)
+	return mesh
+
+## Round shrub of leaf-cluster cards with normals pointing out from its centre.
+static func bush(seed_: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c := Vector3(0, 0.8, 0)
+	for k in 26:
+		var d := Vector3(rng.randfn(), absf(rng.randfn()) * 0.8, rng.randfn()).normalized()
+		var p := c + Vector3(d.x * 1.1, d.y * 0.8, d.z * 1.1) * pow(rng.randf(), 0.4)
+		var out := (p - c + Vector3(0, 0.3, 0)).normalized()
+		var dir := (out + Vector3(rng.randf_range(-0.5, 0.5), 0.5, rng.randf_range(-0.5, 0.5))).normalized()
+		var side := dir.cross(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()).normalized()
+		var sz := rng.randf_range(0.9, 1.4)
+		var root := p - dir * sz * 0.4
+		var tip := root + dir * sz
+		var q := [root - side * sz * 0.5, root + side * sz * 0.5, tip + side * sz * 0.5, tip - side * sz * 0.5]
+		var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+		for i in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(out)
+			st.set_uv(uv[i])
+			st.add_vertex(q[i])
+	var mesh := st.commit()
+	var m := _leaf_mat("res://assets/trees/leaves.png")
+	m.albedo_color = Color(0.85, 0.95, 0.75)
+	mesh.surface_set_material(0, m)
+	return mesh
+
+## Like scatter(), but split into square tiles so far tiles are culled by visibility range.
+static func scatter_tiled(parent: Node3D, mesh: Mesh, xf: Array[Transform3D], tile: float, range_end: float) -> void:
+	var groups := {}
+	for t in xf:
+		var key := Vector2i(floori(t.origin.x / tile), floori(t.origin.z / tile))
+		if not groups.has(key):
+			groups[key] = [] as Array[Transform3D]
+		groups[key].append(t)
+	for key in groups:
+		var mmi := scatter(parent, mesh, groups[key], [], range_end)
+		mmi.visibility_range_end_margin = range_end * 0.15
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
