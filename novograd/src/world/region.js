@@ -12,7 +12,15 @@ const islandR = (a) => ISLAND.r + 30 * Math.sin(3 * a) + 18 * Math.sin(5 * a + 1
 export const LAKE = { x: -150, z: -1080, r: 170 };
 export const BRIDGE = { x: 450, w: 14, z0: 990, z1: 1450, up: 1100, down: 1340, deck: 8 };
 export const AIRPORT = { x: -1060, w: 45, z0: -800, z1: 800, apron: [-1037, -905, -260, 260] };
-const TOWN = { x: ISLAND.x, z: ISLAND.z, half: 160, block: 80, road: 14 };
+const TOWN = { x: ISLAND.x, z: ISLAND.z, half: 160, block: 80, road: 14, key: 'island', h: [5, 13],
+  kinds: ['pastel0', 'pastel1', 'pastel2', 'villa1', 'villa2', 'plaster1', 'plaster2', 'brick0'] };
+// Second mainland town east of the ring: denser, taller.
+export const EAST = { x: 1110, z: 0, half: 200, block: 80, road: 14, key: 'east', h: [8, 42],
+  kinds: ['brick0', 'brick1', 'office0', 'office2', 'plaster0', 'glass2', 'metal0', 'pastel1'] };
+const TOWNS = [TOWN, EAST];
+const EAST_ROAD = { z: 0, x0: HIGHWAY + HIGHWAY_W / 2, x1: EAST.x - EAST.half };
+// Small rocky islet with a lighthouse, reachable by swimming.
+export const ISLET = { x: -650, z: 1500, r: 110 };
 const SEA_ROAD = { x: BRIDGE.x, z0: HIGHWAY + HIGHWAY_W / 2, z1: BRIDGE.z0 };   // highway -> bridge
 const ISLE_ROAD = { x: BRIDGE.x, z0: BRIDGE.z1, z1: TOWN.z - TOWN.half };       // bridge -> town
 const AIR_ROAD = { z: 0, x0: AIRPORT.apron[1] + 45, x1: -HIGHWAY - HIGHWAY_W / 2 }; // terminal -> highway
@@ -24,9 +32,13 @@ const islandInland = (x, z) => { const dx = x - ISLAND.x, dz = z - ISLAND.z; ret
 // beach profile: flat land, 40 m of sand sloping into the water, then deeper water
 const shore = (e) => (e > 40 ? 0 : e > 0 ? -(40 - e) * 0.02 : -0.8 + Math.max(-7.2, e * 0.06));
 
+function isletY(x, z) { // rocky hump
+  const d = Math.hypot(x - ISLET.x, z - ISLET.z), e = ISLET.r - d;
+  return e > 0 ? -0.8 + Math.min(14, e * 0.18) : -0.8 + Math.max(-7.2, e * 0.06);
+}
 export function terrainY(x, z) {
   let h = 0;
-  if (z > 850) h = Math.max(shore(mainInland(x, z)), shore(islandInland(x, z)));
+  if (z > 850) h = Math.max(shore(mainInland(x, z)), shore(islandInland(x, z)), isletY(x, z));
   const ld = Math.hypot(x - LAKE.x, z - LAKE.z) - LAKE.r;
   if (ld < 30) h = Math.min(h, ld > 0 ? -0.3 * (1 - ld / 30) : -0.3 + Math.max(-3, ld * 0.05));
   return h;
@@ -42,18 +54,20 @@ export function bridgeY(x, z) {
 }
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-const inTown = (x, z) => Math.abs(x - TOWN.x) < TOWN.half + TOWN.road / 2 && Math.abs(z - TOWN.z) < TOWN.half + TOWN.road / 2;
-function townY(x, z) { // blocks are raised sidewalks, roads at 0
-  const f = (v) => (((v + TOWN.half) % TOWN.block) + TOWN.block) % TOWN.block;
-  const road = (v) => v < TOWN.road / 2 || v > TOWN.block - TOWN.road / 2;
-  return road(f(x - TOWN.x)) || road(f(z - TOWN.z)) ? 0 : CURB;
+const townAt = (x, z) => TOWNS.find((T) => Math.abs(x - T.x) < T.half + T.road / 2 && Math.abs(z - T.z) < T.half + T.road / 2);
+const inTown = (x, z) => !!townAt(x, z);
+function townY(T, x, z) { // blocks are raised sidewalks, roads at 0
+  const f = (v) => (((v + T.half) % T.block) + T.block) % T.block;
+  const road = (v) => v < T.road / 2 || v > T.block - T.road / 2;
+  return road(f(x - T.x)) || road(f(z - T.z)) ? 0 : CURB;
 }
 
 // Ground height outside the city grid.
 export function regionY(x, z) {
   const b = bridgeY(x, z);
   if (b !== null) return b;
-  if (inTown(x, z)) return townY(x, z);
+  const T = townAt(x, z);
+  if (T) return townY(T, x, z);
   return terrainY(x, z);
 }
 export const inDeepWater = (x, z) => regionY(x, z) < WATER_Y - 1.1;
@@ -61,7 +75,10 @@ export const inDeepWater = (x, z) => regionY(x, z) < WATER_Y - 1.1;
 export function regionDistrict(x, z) {
   if (bridgeY(x, z) !== null) return 'bridge';
   if (Math.abs(x - AIRPORT.x) < 200 && Math.abs(z) < 900) return 'airport';
-  if (inTown(x, z) || islandInland(x, z) > 0) return 'island';
+  const T = townAt(x, z);
+  if (T) return T.key;
+  if (islandInland(x, z) > 0) return 'island';
+  if (Math.hypot(x - ISLET.x, z - ISLET.z) < ISLET.r) return 'islet';
   const h = terrainY(x, z);
   if (h < WATER_Y) return Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 10 ? 'lake' : 'sea';
   if (z > 850 && h < 0) return 'beach';
@@ -72,7 +89,8 @@ export function regionDistrict(x, z) {
 const sandAt = (x, z) => {
   const m = z > 700 ? mainInland(x, z) : 1e3, i = z > 850 ? islandInland(x, z) : 1e3;
   const l = Math.hypot(x - LAKE.x, z - LAKE.z) - LAKE.r;
-  return clamp(Math.max(1 - (m - 40) / 15, 1 - (i - 40) / 15, 1 - (l - 6) / 8), 0, 1);
+  const t = z > 1300 ? ISLET.r - Math.hypot(x - ISLET.x, z - ISLET.z) : -1e3;
+  return clamp(Math.max(1 - (m - 40) / 15, 1 - (i - 40) / 15, 1 - (l - 6) / 8, t > -50 ? 1 - (t - 12) / 10 : 0), 0, 1);
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -164,15 +182,17 @@ export function buildRegion(ctx) {
     for (let z = b.z0 + 20; z < b.z1; z += 40) { ctx.streetLight(b.x - hw + 0.6, z, Math.PI / 2); ctx.streetLight(b.x + hw - 0.6, z + 20, -Math.PI / 2); }
   }
 
-  // ----- island town: 4x4 blocks of low-rise houses -----
-  {
-    const T = TOWN, lines = [-2, -1, 0, 1, 2].map((k) => k * T.block);
+  // ----- towns: the island's low-rise houses and the denser east town -----
+  roadMesh((EAST_ROAD.x0 + EAST_ROAD.x1) / 2, EAST_ROAD.z, 14, EAST_ROAD.x1 - EAST_ROAD.x0, true);
+  for (let x = EAST_ROAD.x0 + 30; x < EAST_ROAD.x1; x += 45) ctx.streetLight(x, EAST_ROAD.z + 8, Math.PI);
+  for (const T of TOWNS) {
+    const n = Math.round(2 * T.half / T.block), lines = Array.from({ length: n + 1 }, (_, k) => -T.half + k * T.block);
     for (const a of lines) {
       roadMesh(T.x + a, T.z, T.road, T.half * 2 + T.road, false);
       roadMesh(T.x, T.z + a, T.road, T.half * 2 + T.road, true);
     }
-    const kinds = ['pastel0', 'pastel1', 'pastel2', 'villa1', 'villa2', 'plaster1', 'plaster2', 'brick0'];
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    const kinds = T.kinds;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       const x0 = T.x + lines[i] + T.road / 2, x1 = T.x + lines[i + 1] - T.road / 2;
       const z0 = T.z + lines[j] + T.road / 2, z1 = T.z + lines[j + 1] - T.road / 2;
       B.get('sidewalk').top(x0, x1, CURB, z0, z1, 8);
@@ -182,11 +202,11 @@ export function buildRegion(ctx) {
       // houses along the four edges, lawn and trees inside
       const lots = [[ix0 + 1, ix0 + 13, iz0 + 1, iz0 + 15], [ix1 - 13, ix1 - 1, iz0 + 1, iz0 + 15], [ix0 + 1, ix0 + 13, iz1 - 15, iz1 - 1], [ix1 - 13, ix1 - 1, iz1 - 15, iz1 - 1],
         [(ix0 + ix1) / 2 - 7, (ix0 + ix1) / 2 + 7, iz0 + 1, iz0 + 13], [(ix0 + ix1) / 2 - 7, (ix0 + ix1) / 2 + 7, iz1 - 13, iz1 - 1]];
-      for (const [a0, a1, b0, b1] of lots) if (rng() < 0.85) ctx.building(ctx.bctx(B), a0, a1, b0, b1, rng.range(5, 13), rng.pick(kinds));
+      for (const [a0, a1, b0, b1] of lots) if (rng() < 0.85) ctx.building(ctx.bctx(B), a0, a1, b0, b1, rng.range(T.h[0], T.h[1]) * (T.key === 'east' && rng() < 0.5 ? 0.4 : 1), rng.pick(kinds));
       for (let k = 0; k < 4; k++) ctx.tree(rng.range(ix0 + 16, ix1 - 16), rng.range(iz0 + 16, iz1 - 16));
       for (const t of [0.25, 0.75]) { ctx.streetLight(x0 + 0.6, z0 + (z1 - z0) * t, -Math.PI / 2); ctx.streetLight(x1 - 0.6, z0 + (z1 - z0) * t, Math.PI / 2); }
       ctx.carSpots.push({ x: T.x + lines[i] + 5.6, z: (z0 + z1) / 2, h: Math.PI });
-      ctx.map.blocks.push({ x0, z0, x1, z1, kind: 'residential' });
+      ctx.map.blocks.push({ x0, z0, x1, z1, kind: T.key === 'east' ? 'downtown' : 'residential' });
     }
     ctx.pickupSpots.push(new THREE.Vector3(T.x + 40, CURB, T.z + 40));
   }
@@ -196,6 +216,26 @@ export function buildRegion(ctx) {
     const x = ISLAND.x + Math.cos(a) * r, z = ISLAND.z + Math.sin(a) * r;
     if (inTown(x, z) || islandInland(x, z) < 45 || Math.abs(x - ISLAND.x) < 10) continue;
     ctx.tree(x, z, true, rng.range(0.9, 1.4));
+  }
+
+  // ----- islet lighthouse -----
+  {
+    const y = isletY(ISLET.x, ISLET.z) + 0.0;
+    const white = new THREE.MeshStandardMaterial({ color: '#f1efe8', roughness: 0.6 }), red = new THREE.MeshStandardMaterial({ color: '#b3261e', roughness: 0.6 });
+    for (let k = 0; k < 6; k++) {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(3.2 - (k + 1) * 0.25, 3.2 - k * 0.25, 4, 18), k % 2 ? red : white);
+      seg.position.set(ISLET.x, y + 2 + k * 4, ISLET.z); seg.castShadow = true; grp.add(seg);
+    }
+    const lampM = new THREE.MeshStandardMaterial({ color: '#fff7d0', emissive: '#ffe9a0', emissiveIntensity: 0 }); mats.night.push(lampM);
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 2.4, 12), lampM); lamp.position.set(ISLET.x, y + 25.2, ISLET.z);
+    const roofL = new THREE.Mesh(new THREE.ConeGeometry(2.2, 2, 12), red); roofL.position.set(ISLET.x, y + 27.4, ISLET.z);
+    grp.add(lamp, roofL); col.addCircle(ISLET.x, ISLET.z, 3.2, 60);
+    // rotating beam at night
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(14, 160, 16, 1, true).translate(0, 80, 0).rotateZ(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#fff2c0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    beam.position.copy(lamp.position); grp.add(beam);
+    updaters.push((dt, t) => { beam.rotation.y = t * 0.6; beam.material.opacity = 0.12 * (lampM.emissiveIntensity > 0.2 ? 1 : 0); });
+    for (let k = 0; k < 18; k++) { const a = rng() * 6.28, r = rng.range(15, ISLET.r - 35); ctx.tree(ISLET.x + Math.cos(a) * r, ISLET.z + Math.sin(a) * r, true, rng.range(0.7, 1.1)); }
   }
 
   // ----- airport -----
@@ -304,7 +344,9 @@ export function drawRegion(g, X, PPM) {
   const road = '#8b8f94';
   R(BRIDGE.x - 7, SEA_ROAD.z0, BRIDGE.x + 7, ISLE_ROAD.z1, road);
   R(AIR_ROAD.x0, -7, AIR_ROAD.x1, 7, road);
-  R(TOWN.x - TOWN.half - 7, TOWN.z - TOWN.half - 7, TOWN.x + TOWN.half + 7, TOWN.z + TOWN.half + 7, road);
+  for (const T of TOWNS) R(T.x - T.half - 7, T.z - T.half - 7, T.x + T.half + 7, T.z + T.half + 7, road);
+  R(EAST_ROAD.x0, -7, EAST_ROAD.x1, 7, road);
+  g.fillStyle = '#6d6a5a'; g.beginPath(); g.arc(X(ISLET.x), X(ISLET.z), ISLET.r * PPM, 0, 7); g.fill();
   const A = AIRPORT; R(A.x - A.w / 2, A.z0, A.x + A.w / 2, A.z1, '#55585c');
   R(A.apron[0], A.apron[2], A.apron[1], A.apron[3], '#9a9890');
   R(A.apron[1], -150, A.apron[1] + 42, 150, '#c9ccd2');

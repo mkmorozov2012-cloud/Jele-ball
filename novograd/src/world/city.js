@@ -23,7 +23,7 @@ export function districtOf(bx, bz) {
   return 'residential';
 }
 
-export const DISTRICT_NAMES = { island: 'Остров Лазурный', airport: 'Аэропорт Новоград', bridge: 'Морской мост', beach: 'Пляж', sea: 'Море', lake: 'Озеро', downtown: 'Деловой центр', residential: 'Старый город', rich: 'Серебряные холмы', industrial: 'Промзона', park: 'Парк', gas: 'Заправка', parking: 'Парковка', outskirts: 'Пригород', highway: 'Кольцевая трасса' };
+export const DISTRICT_NAMES = { east: 'Восточный', islet: 'Маячный остров', island: 'Остров Лазурный', airport: 'Аэропорт Новоград', bridge: 'Морской мост', beach: 'Пляж', sea: 'Море', lake: 'Озеро', downtown: 'Деловой центр', residential: 'Старый город', rich: 'Серебряные холмы', industrial: 'Промзона', park: 'Парк', gas: 'Заправка', parking: 'Парковка', outskirts: 'Пригород', highway: 'Кольцевая трасса' };
 
 // Ground height: sidewalks/blocks are raised by CURB, roads and countryside sit at 0.
 export function groundY(x, z) {
@@ -224,7 +224,7 @@ export function buildCity(scene) {
   for (let i = 0; i < 36; i++) {
     const a = (i / 36) * Math.PI * 2 + rng() * 0.1, r = rng.range(1500, 1900);
     const h = rng.range(80, 220), w = rng.range(220, 420);
-    if (Math.sin(a) * r > 500 || (Math.cos(a) * r < -900 && Math.abs(Math.sin(a) * r) < 1300)) continue; // sea and airport side
+    if (Math.sin(a) * r > 500 || (Math.cos(a) * r < -900 && Math.abs(Math.sin(a) * r) < 1300) || (Math.cos(a) * r > 900 && Math.abs(Math.sin(a) * r) < 700)) continue; // sea, airport, east town
     const hill = new THREE.Mesh(new THREE.ConeGeometry(w, h, 7, 2), hillMat);
     hill.position.set(Math.cos(a) * r, h / 2 - 5, Math.sin(a) * r);
     hill.rotation.y = rng() * 6;
