@@ -25,7 +25,7 @@ export class CameraRig {
     const cam = this.camera;
     // speed feel: wider FOV as the car speeds up
     const k = car ? THREE.MathUtils.clamp(Math.abs(car.speed) / 40, 0, 1) : 0;
-    const fov = 62 + k * k * 16;
+    const fov = player.aiming ? 48 : 62 + k * k * 16;
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
     this.shake = car ? Math.max(0, Math.abs(car.speed) - 28) * 0.0016 : 0;
     player.model.head.visible = !(this.mode === 'first' && !car);
@@ -55,11 +55,13 @@ export class CameraRig {
     const height = car ? car.spec.H + 0.6 : player.headHeight - 0.05;
     const base = car ? car.pos : player.pos;
     this._target.set(base.x, base.y + height, base.z);
-    if (!car) { // over-the-shoulder offset
-      this._target.x += -Math.cos(this.yaw) * 0.45;
-      this._target.z += Math.sin(this.yaw) * 0.45;
+    this._aimK = (this._aimK || 0) + ((player.aiming ? 1 : 0) - (this._aimK || 0)) * Math.min(1, dt * 10);
+    if (!car) { // over-the-shoulder offset, wider when aiming
+      const off = 0.45 + this._aimK * 0.25;
+      this._target.x += -Math.cos(this.yaw) * off;
+      this._target.z += Math.sin(this.yaw) * off;
     }
-    const want = car ? 5.5 + car.spec.L * 0.55 + Math.min(2, Math.abs(car.speed) * 0.04) : 4.2;
+    const want = car ? 5.5 + car.spec.L * 0.55 + Math.min(2, Math.abs(car.speed) * 0.04) : 4.2 - this._aimK * 2.2;
     this._dir.set(Math.sin(this.yaw) * Math.cos(this.pitch), -Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)).negate();
     const hit = col.raycast(this._target, this._dir, want);
     const d = Math.max(0.6, hit - 0.3);

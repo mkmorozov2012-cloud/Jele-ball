@@ -36,7 +36,7 @@ export class Pedestrians {
     const s = this.rng.range(0.96, 1.04); // body height already varies by type
     r.root.scale.setScalar(s);
     this.scene.add(r.root);
-    return { r, x, z, h: 0, speed: 0, state: 'walk', timer: 0, walk: this.rng.range(1.1, 1.5), y: groundY(x, z) };
+    return { r, x, z, hp: 100, h: 0, speed: 0, state: 'walk', timer: 0, walk: this.rng.range(1.1, 1.5), y: groundY(x, z) };
   }
 
   _spawnOnBlock(focus, minD = 45) {
@@ -186,6 +186,23 @@ export class Pedestrians {
     ped.cross = { i: L.bx + xs, j: L.bz + zs, axis: dx ? 'x' : 'z', tx: dx ? (dx > 0 ? x0 : x1) : p.x, tz: dz ? (dz > 0 ? z0 : z1) : p.z, loop, s };
     ped.state = 'wait'; ped.timer = 40;
     ped.h = Math.atan2(dx, dz);
+  }
+
+  // Gunfire nearby: everyone runs away from (x, z).
+  scare(x, z, r) {
+    for (const q of this.list) {
+      if (q.state === 'down' || q.state === 'free' || Math.hypot(q.x - x, q.z - z) > r) continue;
+      q.state = 'free'; q.timer = this.rng.range(6, 10); q.bench = null;
+      q.h = Math.atan2(q.x - x, q.z - z) + this.rng.range(-0.4, 0.4);
+    }
+  }
+
+  kill(ped, dx, dz) {
+    ped.state = 'down'; ped.timer = 40; ped.hp = 0; ped.bench = null;
+    const r = ped.r;
+    r.stop();
+    r.root.position.set(ped.x + dx * 0.5, ped.y + 0.12, ped.z + dz * 0.5);
+    r.root.rotation.set(-Math.PI / 2, Math.atan2(dx, dz), 0, 'YXZ');
   }
 
   _knock(ped, car) {

@@ -25,7 +25,7 @@ export class Police {
     if (needsWitness && !this._copSees(pos, 70)) return;
     const before = this.level;
     this.level = Math.min(5, Math.max(this.level, 0) + stars);
-    this.unseen = 0; this.heat = 0;
+    this.unseen = 0; this.heat = 0; this.lastKnown = { x: pos.x, z: pos.z };
     if (this.level > before) this.hud.toast(`Розыск: ${'★'.repeat(this.level)}`, 2);
   }
 
@@ -80,10 +80,11 @@ export class Police {
 
     this.seen = this.level > 0 && this._copSees(target, 55 + this.level * 10);
     if (this.level > 0) {
+      if (this.seen || !this.lastKnown) this.lastKnown = { x: target.x, z: target.z };
       if (this.seen) {
         this.unseen = 0;
         if ((this.heat += dt) > 45 && this.level < 5) { this.level++; this.heat = 0; this.hud.toast(`Розыск: ${'★'.repeat(this.level)}`, 2); }
-      } else if ((this.unseen += dt) > 8 + this.level * 3) {
+      } else if (Math.hypot(target.x - this.lastKnown.x, target.z - this.lastKnown.z) > 60 && (this.unseen += dt) > 8 + this.level * 3) { // escape only counts once away from where they last saw us
         this.hud.toast('Вы ушли от погони', 3);
         this.clear();
       }

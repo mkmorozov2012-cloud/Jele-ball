@@ -32,6 +32,8 @@ import { Missions } from './gameplay/missions.js';
 import { ShopUI } from './ui/shop.js';
 import { Audio } from './audio/audio.js';
 import { Particles } from './fx/particles.js';
+import { Combat } from './gameplay/weapons.js';
+import { Officers } from './ai/officers.js';
 
 const SPAWN = new THREE.Vector3(10, CURB, 30);
 const START_MONEY = 500;
@@ -138,8 +140,10 @@ scene.add(headlight, headlight.target);
 // ---------- game state ----------
 const state = { mode: 'menu', money: START_MONEY, time: 0, deadTimer: 0, lastHurt: 99, settings: Save.readSettings() };
 const economy = new Economy(gameCtx);
+const officers = new Officers(scene, rng);
+const combat = new Combat({ ...gameCtx, camera, rig, input, cars, col: city.col, fx, flash, officers });
 const missions = new Missions(gameCtx);
-window.__game = { player, cars, rig, env, state, input, col: city.col, bigmap, traffic, peds, police, lights, economy, missions, shop, audio, renderer, scene, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
+window.__game = { combat, officers, player, cars, rig, env, state, input, col: city.col, bigmap, traffic, peds, police, lights, economy, missions, shop, audio, renderer, scene, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
 
 function applyQuality() {
   const q = QUALITY[state.settings.quality];
@@ -253,7 +257,7 @@ function snapshot() {
     pos: [player.pos.x, player.pos.y, player.pos.z], facing: player.facing,
     car: car && !car.owned ? { type: car.type, color: car.color, x: car.pos.x, z: car.pos.z, h: car.heading } : null,
     driving: car?.owned ? [car.pos.x, car.pos.z] : null,
-    economy: economy.serialize(), missions: missions.serialize(),
+    economy: economy.serialize(), missions: missions.serialize(), weapons: combat.serialize(),
   };
 }
 
@@ -271,6 +275,7 @@ function restore(s) {
   rig.yaw = player.facing;
   player.vel.set(0, 0, 0);
   economy.load(s.economy);
+  combat.load(s.weapons || { owned: { pistol: { mag: 12, reserve: 24 } }, current: null }); // everyone starts with a pistol
   missions.load(s.missions);
   if (s.driving) { const c = cars.find((c) => c.owned && Math.hypot(c.pos.x - s.driving[0], c.pos.z - s.driving[1]) < 1); if (c) enterCar(c); }
   if (s.car && CAR_TYPES[s.car.type]) {
@@ -371,7 +376,8 @@ function updatePlaying(dt) {
     if (input.hit('KeyF')) { const c = nearestCar(); if (c) enterCar(c); }
   }
   const eHit = input.hit('KeyE');
-  const actPrompt = missions.update(dt, state.time, eHit) || economy.update(dt, state.time, eHit && !missions.active);
+  const actPrompt = missions.update(dt, state.time, eHit) || economy.update(dt, state.time, eHit && !missions.active) || combat.shopUpdate(state.time, eHit && !missions.active);
+  combat.update(dt);
   if (shop.open) { openShopMode(); return; }
   if (eHit && !player.vehicle && !actPrompt) {
     const p = pickups.nearest(player.pos);
@@ -382,6 +388,12 @@ function updatePlaying(dt) {
   traffic.update(dt, player.pos, player);
   const pv = player.vehicle;
   if (police.update(dt, player.pos, pv, pv ? Math.abs(pv.speed) : player.moveSpeed) === 'busted') return bust();
+  // armed response: units that stop near a player wanted at 2+ stars deploy officers on foot
+  for (const u of police.units) {
+    if (u.deployed || police.level < 2 || Math.abs(u.car.speed) > 1.5 || Math.hypot(u.car.pos.x - player.pos.x, u.car.pos.z - player.pos.z) > 40) continue;
+    u.deployed = true; officers.spawnFrom(u.car, police.level >= 4 ? 2 : 1 + (Math.random() < 0.5 ? 1 : 0));
+  }
+  officers.update(dt, { player, col: city.col, police, audio, fx, hurtPlayer: (d) => hurt(d), tracer: (a, b) => combat._tracer(a, b) });
   for (const c of cars) if (!c.driver && c.vel.lengthSq() > 0.0004) c.update(dt, null, city.col);
   peds.update(dt, player.pos, cars, pv, city.col);
   const impact = Math.max(collideVehicles(cars, pv), pv ? pv.lastImpact : 0);
@@ -435,7 +447,7 @@ function bust() {
 }
 
 // Headless test hook: advance gameplay without rendering.
-window.__game.step = (dt, n = 1) => { for (let k = 0; k < n; k++) { if (state.mode === 'playing') updatePlaying(dt); else if (state.mode === 'dead') updateDead(dt); lights.update(dt); carEffects(dt); fx.update(dt); input.endFrame(); } };
+window.__game.step = (dt, n = 1) => { for (let k = 0; k < n; k++) { if (state.mode === 'playing') updatePlaying(dt); else if (state.mode === 'dead') updateDead(dt); if (state.mode !== 'menu') rig.update(dt, input, player, city.col); lights.update(dt); carEffects(dt); fx.update(dt); input.endFrame(); } };
 
 function die() {
   if (state.mode === 'dead') return;
@@ -513,7 +525,7 @@ function frame(timestamp) {
     });
     const markers = pickups.items.filter((i) => i.timer <= 0).map((i) => ({ x: i.mesh.position.x, z: i.mesh.position.z, color: '#4cd964', r: 4 }));
     const flash = Math.floor(state.time * 4) % 2;
-    markers.push(...economy.markers(), ...missions.markers());
+    markers.push(...economy.markers(), ...combat.markers(), ...missions.markers());
     for (const u of police.units) if (police.level > 0) markers.push({ x: u.car.pos.x, z: u.car.pos.z, color: flash ? '#ff3b30' : '#2f7bff', r: 5 });
     // GPS: route to the mission target, else to the map waypoint
     const tgt = missions.active ? missions.markers()[0] : state.waypoint;

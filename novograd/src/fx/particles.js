@@ -28,20 +28,22 @@ export class Particles {
     this.n = 0;
   }
 
-  // kind: 'smoke' | 'black' | 'fire' | 'spark'
+  // kind: 'smoke' | 'black' | 'fire' | 'spark' | 'blood' | 'dust'
   emit(x, y, z, kind, count = 1) {
     for (let k = 0; k < count; k++) {
       const i = this.n; this.n = (this.n + 1) % MAX;
       const r = () => Math.random() - 0.5;
       this.pos.set([x + r() * 0.4, y, z + r() * 0.4], i * 3);
-      const fire = kind === 'fire', spark = kind === 'spark';
+      const fire = kind === 'fire', spark = kind === 'spark' || kind === 'blood';
       this.vel.set(spark ? [r() * 8, Math.random() * 5, r() * 8] : [r() * 0.6, fire ? 2.2 : 1.4, r() * 0.6], i * 3);
-      const c = kind === 'black' ? [0.08, 0.08, 0.08] : kind === 'smoke' ? [0.75, 0.75, 0.75] : fire ? [1.6, 0.6 + Math.random() * 0.3, 0.1] : [2, 1.4, 0.5];
+      const c = kind === 'blood' ? [0.35, 0.02, 0.02] : kind === 'dust' ? [0.6, 0.57, 0.5] : kind === 'black' ? [0.08, 0.08, 0.08] : kind === 'smoke' ? [0.75, 0.75, 0.75] : fire ? [1.6, 0.6 + Math.random() * 0.3, 0.1] : [2, 1.4, 0.5];
       this.col.set(c, i * 3);
       this.max[i] = this.life[i] = spark ? 0.5 : fire ? 0.6 : 2.4;
       this.size[i] = spark ? 0.15 : fire ? 0.9 : 0.8;
       this.grow[i] = spark ? 0 : fire ? -0.6 : 1.4;
-      this.add[i] = fire || spark ? 1 : 0;
+      this.add[i] = fire || kind === 'spark' ? 1 : 0;
+      if (kind === 'blood') { this.size[i] = 0.12; this.max[i] = this.life[i] = 0.6; }
+      if (kind === 'dust') { this.size[i] = 0.25; this.grow[i] = 1; this.max[i] = this.life[i] = 0.7; this.vel.set([r() * 1.5, 1, r() * 1.5], i * 3); }
     }
   }
 

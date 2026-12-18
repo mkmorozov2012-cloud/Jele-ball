@@ -80,3 +80,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 #bigmap.hidden { display: none; }
 #carhp { width: 150px; height: 6px; margin: 6px 0 0 auto; background: rgba(0,0,0,.5); }
 #carhp i { display: block; height: 100%; width: 100%; background: #f0a030; transition: width .2s; }
+
+#weapon { position: absolute; right: 28px; bottom: 150px; color: #fff; font: 600 15px Arial; text-align: right; text-shadow: 0 1px 3px #000; }
+#weapon b { display: block; font-size: 34px; }
+#weapon span { opacity: .7; }
+#crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid rgba(255,255,255,.85); border-radius: 50%; box-shadow: 0 0 2px #000; }
+#crosshair::after { content: ''; position: absolute; left: 6px; top: 6px; width: 2px; height: 2px; background: #fff; }

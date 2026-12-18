@@ -94,6 +94,13 @@ export class Audio {
     this.burst(0.5 * k, 'bandpass', 3200, 0.35 * k, 0.01, 4); // metal
     if (v > 12) this.burst(0.6, 'highpass', 5000, 0.25, 0.05); // glass
   }
+  shot(kind = 'pistol', dist = 0) { // gunshot: crack + body, quieter with distance
+    const k = 1 / (1 + dist / 25), big = kind === 'shotgun' || kind === 'rifle';
+    this.burst(big ? 0.35 : 0.22, 'lowpass', big ? 900 : 1400, 1.1 * k);
+    this.burst(0.05, 'highpass', 3000, 0.7 * k);
+    this.tone(big ? 70 : 110, 0.12, 'sine', 0.5 * k, 0, this.sfx, 40);
+  }
+  click() { this.burst(0.03, 'highpass', 4000, 0.25); }
   boom() { this.burst(1.6, 'lowpass', 300, 1.2); this.tone(40, 1.2, 'sine', 0.9, 0, this.sfx, 25); this.burst(0.8, 'bandpass', 1200, 0.4, 0.05, 0.8); }
   cash() { this.tone(1318, 0.12, 'triangle', 0.15); this.tone(1760, 0.2, 'triangle', 0.15, 0.08); }
   blip() { this.tone(880, 0.1, 'sine', 0.15); this.tone(1320, 0.14, 'sine', 0.12, 0.07); }
