@@ -166,6 +166,9 @@ func _materials() -> void:
 	ht.albedo_color = Color(0.9, 0.9, 0.87)
 	ht.roughness = 0.6
 	mats.htrim = ht
+	var hl := ShaderMaterial.new()
+	hl.shader = preload("res://scripts/world/house_lamp.gdshader")
+	mats.hlamp = hl
 	var hm := StandardMaterial3D.new()
 	hm.albedo_color = Color(0.5, 0.52, 0.53)
 	hm.metallic = 0.7
@@ -402,24 +405,52 @@ func _house(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: float,
 		st.storeys = 2
 		st.ww = rng.randf_range(1.6, 2.2)
 		st.wh = 1.7
-	House.build(B, x0, x1, z0, z1, front_z, st, rng)
-	_box_col(body, x0, x1, 0, CURB + House.PLINTH + st.storeys * House.STOREY, z0, z1)
+	if rich and rng.randf() < 0.6:
+		st.wing = true
+	for c in House.build(B, x0, x1, z0, z1, front_z, st, rng):
+		_box_col(body, c[0], c[1], 0, c[4], c[2], c[3])
 	_hstyle = st
 
-## Entrance steps, garage + driveway, front path, hedge with a gap, chimney, mailbox, optional back-yard pool.
+## One straight piece of front boundary between x = a..b inside the strip z0..z1.
+func _boundary(B: MeshBuilder, kind: int, a: float, b: float, z0: float, z1: float) -> void:
+	var y := CURB
+	var zc := (z0 + z1) / 2
+	match kind:
+		0:
+			B.box("hedge", a, b, y, y + 1.1, z0, z1)
+		1:
+			# picket fence: posts, two rails, pointed pickets
+			var x := a
+			while x <= b + 0.01:
+				B.box("htrim", x - 0.05, x + 0.05, y, y + 1.15, zc - 0.05, zc + 0.05)
+				x += 2.0
+			B.box("htrim", a, b, y + 0.25, y + 0.33, zc + 0.02, zc + 0.06)
+			B.box("htrim", a, b, y + 0.75, y + 0.83, zc + 0.02, zc + 0.06)
+			x = a + 0.08
+			while x < b - 0.04:
+				B.box("htrim", x - 0.04, x + 0.04, y + 0.05, y + 0.95, zc + 0.06, zc + 0.08)
+				House.q(B, "htrim", Vector3(x - 0.04, y + 0.95, zc + 0.08), Vector3(x + 0.04, y + 0.95, zc + 0.08), Vector3(x, y + 1.05, zc + 0.08), Vector3(x, y + 1.05, zc + 0.08), Vector3.BACK,
+					Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 1), Vector2(0.5, 1))
+				x += 0.16
+		_:
+			# low brick wall with pillars and stone coping
+			B.box("house_b_trim", a, b, y, y + 0.75, zc - 0.15, zc + 0.15)
+			B.box("found", a - 0.03, b + 0.03, y + 0.75, y + 0.82, zc - 0.19, zc + 0.19)
+			var x := a
+			while x <= b + 0.01:
+				B.box("house_b_trim", x - 0.23, x + 0.23, y, y + 1.05, zc - 0.23, zc + 0.23)
+				B.box("found", x - 0.28, x + 0.28, y + 1.05, y + 1.13, zc - 0.28, zc + 0.28)
+				x += 3.0
+
+## Garage + driveway, front path, hedge with a gap, chimney, mailbox, optional back-yard pool.
 ## f = -1: the house faces -z (street at z = street_z), f = +1: faces +z.
 func _house_extras(B: MeshBuilder, body: StaticBody3D, cx: float, cz: float, w: float, d: float, h: float, f: float, street_z: float, plot_w: float, pool: bool) -> void:
 	var front := cz + f * d / 2
 	var y := CURB
 	var z_out := func(a: float, b: float) -> Array: return [minf(front + f * a, front + f * b), maxf(front + f * a, front + f * b)]
-	# entrance steps up to the door on the plinth
-	var s1: Array = z_out.call(0.0, 1.3)
-	var s2: Array = z_out.call(1.3, 1.65)
-	B.box("found", cx - 1.3, cx + 1.3, y - 0.1, y + House.PLINTH, s1[0], s1[1])
-	B.box("found", cx - 1.3, cx + 1.3, y - 0.1, y + House.PLINTH * 0.5, s2[0], s2[1])
 	# front path to the sidewalk
 	var path_z := [minf(front, street_z), maxf(front, street_z)]
-	B.top("plaza", cx - 0.7, cx + 0.7, y + 0.01, path_z[0], path_z[1])
+	B.top("plaza", cx - 0.7, cx + 0.7, y + 0.01, minf(cz, street_z), maxf(cz, street_z))
 	# garage on the side with a driveway
 	var gs := 1.0 if rng.randf() < 0.5 else -1.0
 	var gx0 := cx + w / 2 if gs > 0 else cx - w / 2 - 4.6
@@ -431,23 +462,31 @@ func _house_extras(B: MeshBuilder, body: StaticBody3D, cx: float, cz: float, w: 
 		B.top("roof", gx0 - 0.2, gx1 + 0.2, y + 3.25, gz[0] - 0.2, gz[1] + 0.2)
 		B.walls("htrim", gx0 - 0.2, gx1 + 0.2, y + 3.0, y + 3.25, gz[0] - 0.2, gz[1] + 0.2)
 		var gd: Array = z_out.call(-0.02, 0.05)
-		B.box("garage", gx0 + 0.4, gx1 - 0.4, y, y + 2.4, gd[0], gd[1])
+		# sectional door in a recessed frame, with a lamp above
+		var gz_f: float = front + f * 0.02
+		House.q(B, "roller", Vector3(gx0 + 0.45, y, gz_f), Vector3(gx1 - 0.45, y, gz_f), Vector3(gx1 - 0.45, y + 2.4, gz_f), Vector3(gx0 + 0.45, y + 2.4, gz_f), Vector3(0, 0, f),
+			Vector2(gx0, 0), Vector2(gx1, 0), Vector2(gx1, 2.4), Vector2(gx0, 2.4), Color(0.92, 0.92, 0.9))
+		B.box("htrim", gx0 + 0.3, gx0 + 0.45, y, y + 2.55, gd[0] - 0.03, gd[1] + 0.03)
+		B.box("htrim", gx1 - 0.45, gx1 - 0.3, y, y + 2.55, gd[0] - 0.03, gd[1] + 0.03)
+		B.box("htrim", gx0 + 0.3, gx1 - 0.3, y + 2.4, y + 2.55, gd[0] - 0.03, gd[1] + 0.03)
+		B.box("hlamp", (gx0 + gx1) / 2 - 0.1, (gx0 + gx1) / 2 + 0.1, y + 2.7, y + 2.95, gd[0] - 0.1, gd[1] + 0.1)
 		B.top("lot", gx0 + 0.3, gx1 - 0.3, y + 0.008, path_z[0], path_z[1])
 		_box_col(body, gx0, gx1, 0, y + 3.0, gz[0], gz[1])
-	# hedge along the street with gaps for the path and the driveway
+	# street-side boundary: hedge, white picket fence or low brick wall, gaps for the path and the driveway
 	var hz: Array = [minf(street_z - f * 0.3, street_z - f * 1.0), maxf(street_z - f * 0.3, street_z - f * 1.0)]
 	var hx0 := cx - plot_w / 2 + 0.6
 	var hx1 := cx + plot_w / 2 - 0.6
+	var kind := rng.randi() % 3
 	for seg in [[hx0, cx - 1.2], [cx + 1.2, hx1]]:
 		var a: float = seg[0]
 		var b: float = seg[1]
 		if has_garage and gx1 > a and gx0 < b:
 			if gx0 - a > 1.0:
-				B.box("hedge", a, gx0, y, y + 1.1, hz[0], hz[1])
+				_boundary(B, kind, a, gx0, hz[0], hz[1])
 			if b - gx1 > 1.0:
-				B.box("hedge", gx1, b, y, y + 1.1, hz[0], hz[1])
+				_boundary(B, kind, gx1, b, hz[0], hz[1])
 		elif b - a > 1.0:
-			B.box("hedge", a, b, y, y + 1.1, hz[0], hz[1])
+			_boundary(B, kind, a, b, hz[0], hz[1])
 	# mailbox by the path
 	B.box("trim", cx + 1.0, cx + 1.08, y, y + 1.0, hz[0], hz[0] + 0.08)
 	B.box("door", cx + 0.85, cx + 1.25, y + 1.0, y + 1.3, hz[0] - 0.1, hz[0] + 0.25)
