@@ -9,7 +9,8 @@ const SEG = BLOCK - 2 * STOP;
 export class Traffic {
   constructor({ cars, lights, rng, spawn, remove }) {
     Object.assign(this, { cars, lights, rng, spawn, remove });
-    this.max = 26;
+    this.max = 38;
+    this.filled = false; // first update fills the streets around the player at once
     this.owned = new Set();
   }
 
@@ -36,7 +37,7 @@ export class Traffic {
     return this.rng.pick(opts);
   }
 
-  _trySpawn(focus) {
+  _trySpawn(focus, minD = 75) {
     for (let k = 0; k < 6; k++) {
       const i = Math.floor(this.rng() * N), j = Math.floor(this.rng() * N), d = this.rng.pick(DIRS);
       const ti = i + d[0], tj = j + d[1];
@@ -45,13 +46,13 @@ export class Traffic {
       const st = laneStart(i, j, d);
       const x = st.x + d[0] * s, z = st.z + d[1] * s;
       const dist = Math.hypot(x - focus.x, z - focus.z);
-      if (dist < 110 || dist > 260) continue;
+      if (dist < minD || dist > 190) continue;
       if (this.cars.some((c) => Math.abs(c.pos.x - x) < 12 && Math.abs(c.pos.z - z) < 12)) continue;
       const car = this.spawn(this.rng.pick(TYPES), x, z, Math.atan2(d[0], d[1]));
       car.ai = { i, j, d, s, phase: 'seg', next: this._chooseNext(ti, tj, d), speed: 9, vmax: this.rng.range(10.5, 14.5), braking: false };
       car.driver = 'ai';
       this.owned.add(car);
-      return;
+      return true;
     }
   }
 
@@ -59,10 +60,11 @@ export class Traffic {
     // despawn far cars (including released wrecks); keep police units
     for (const c of this.owned) {
       if (c === player.vehicle || c.police) { this.owned.delete(c); continue; }
-      if (Math.hypot(c.pos.x - focus.x, c.pos.z - focus.z) > 300) { this.owned.delete(c); this.remove(c); }
+      if (Math.hypot(c.pos.x - focus.x, c.pos.z - focus.z) > 230) { this.owned.delete(c); this.remove(c); }
     }
     let active = 0;
     for (const c of this.owned) if (c.ai) active++;
+    if (!this.filled) { this.filled = true; for (let k = 0; k < this.max * 3 && active < this.max; k++) if (this._trySpawn(focus, 25)) active++; }
     if (active < this.max) this._trySpawn(focus);
 
     for (const car of this.owned) {

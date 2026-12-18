@@ -137,7 +137,7 @@ scene.add(headlight, headlight.target);
 const state = { mode: 'menu', money: START_MONEY, time: 0, deadTimer: 0, lastHurt: 99, settings: Save.readSettings() };
 const economy = new Economy(gameCtx);
 const missions = new Missions(gameCtx);
-window.__game = { player, cars, rig, env, state, input, col: city.col, bigmap, traffic, peds, police, lights, economy, missions, shop, audio, renderer, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
+window.__game = { player, cars, rig, env, state, input, col: city.col, bigmap, traffic, peds, police, lights, economy, missions, shop, audio, renderer, scene, enterCar: (c) => enterCar(c), exitCar: () => exitCar() }; // debugging handle
 
 function applyQuality() {
   const q = QUALITY[state.settings.quality];

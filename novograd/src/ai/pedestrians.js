@@ -19,7 +19,8 @@ export class Pedestrians {
     Object.assign(this, { scene, rng, onHit });
     this.list = [];
     this.pool = []; // despawned rigs, reused instead of cloning skeletons again
-    this.max = 22;
+    this.max = 32;
+    this.filled = false;
   }
 
   _new(x, z) {
@@ -37,7 +38,7 @@ export class Pedestrians {
     return { r, x, z, h: 0, speed: 0, state: 'walk', timer: 0, walk: this.rng.range(1.1, 1.5), y: groundY(x, z) };
   }
 
-  _spawnOnBlock(focus) {
+  _spawnOnBlock(focus, minD = 45) {
     const bx = Math.floor(this.rng() * GRID), bz = Math.floor(this.rng() * GRID);
     if (districtOf(bx, bz) === 'park' && this.rng() < 0.5) return;
     const x0 = lineAt(bx) + INSET, x1 = lineAt(bx + 1) - INSET, z0 = lineAt(bz) + INSET, z1 = lineAt(bz + 1) - INSET;
@@ -45,7 +46,7 @@ export class Pedestrians {
     const loop = { x0, x1, z0, z1, per, dir: this.rng() < 0.5 ? 1 : -1 };
     const p = loopPos(loop, s);
     const d = Math.hypot(p.x - focus.x, p.z - focus.z);
-    if (d < 45 || d > 140) return;
+    if (d < minD || d > 95) return;
     const ped = this._new(p.x, p.z);
     ped.loop = loop; ped.s = s;
     this.list.push(ped);
@@ -68,10 +69,11 @@ export class Pedestrians {
 
   update(dt, focus, cars, playerCar, col) {
     if (!characterReady()) return;
+    if (!this.filled) { this.filled = true; for (let k = 0; k < 400 && this.list.length < this.max; k++) this._spawnOnBlock(focus, 8); }
     if (this.list.filter((p) => p.loop).length < this.max) this._spawnOnBlock(focus);
     for (const ped of [...this.list]) {
       const dist = Math.hypot(ped.x - focus.x, ped.z - focus.z);
-      if (dist > 170 || (ped.state === 'down' && (ped.timer -= dt) < 0) || (ped.state === 'free' && (ped.timer -= dt) < 0 && dist > 40)) { this._remove(ped); continue; }
+      if (dist > 125 || (ped.state === 'down' && (ped.timer -= dt) < 0) || (ped.state === 'free' && (ped.timer -= dt) < 0 && dist > 40)) { this._remove(ped); continue; }
       if (ped.state === 'down') continue;
 
       // threats: any fast car close by

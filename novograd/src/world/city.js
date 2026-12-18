@@ -63,7 +63,7 @@ export function buildCity(scene) {
   scene.add(root);
   const chunks = []; // per-block groups, distance-culled by the renderer settings
   const carSpots = [], pickupSpots = [], map = { blocks: [], buildings: [], water: [] };
-  const props = { hydrant: [], trash: [], utility: [], planter: [], parkLamp: [] };
+  const props = { hydrant: [], trash: [], utility: [], planter: [], parkLamp: [], bench: [], cafe: [], plant: [], bag: [], barrier: [] };
   const prop = (kind, x, z, r, rot = 0) => { props[kind].push({ x, y: groundY(x, z), z, rot }); col.addCircle(x, z, r, 1.5); };
   const signs = new THREE.Group(); root.add(signs);
 
@@ -195,6 +195,13 @@ export function buildCity(scene) {
       const hx = rng() < 0.5 ? x0 + 1 : x1 - 1;
       prop('hydrant', hx, z0 + (z1 - z0) * rng.range(0.35, 0.6), 0.25, hx < x0 + 2 ? -Math.PI / 2 : Math.PI / 2);
       if (rng() < 0.6) prop('utility', x0 + (x1 - x0) * rng.range(0.3, 0.4), z1 - 0.9, 0.45, 0);
+      // kerbside benches (backs to the road) and rubbish bags by the bins
+      if (rng() < 0.7) prop('bench', x0 + (x1 - x0) * 0.5, z0 + 0.9, 0.6, Math.PI);
+      if (rng() < 0.7) prop('bench', x0 + (x1 - x0) * 0.5, z1 - 0.9, 0.6, 0);
+      if (rng() < 0.5) prop('bench', x0 + 0.9, z0 + (z1 - z0) * 0.5, 0.6, -Math.PI / 2);
+      if (rng() < 0.5) prop('bench', x1 - 0.9, z0 + (z1 - z0) * 0.5, 0.6, Math.PI / 2);
+      for (const [cx, cz] of [[x0 + 1.1, z0 + 5.8], [x1 - 1.1, z1 - 5.8]]) if (rng() < 0.6) prop('bag', cx, cz + rng.range(-0.2, 0.2), 0.3, rng() * 6);
+      if (kind === 'industrial') for (let k = 0; k < 3; k++) prop('barrier', x0 + (x1 - x0) * (0.3 + k * 0.03), z1 - 1.0, 0.5, 0);
     }
     // Kerbside parked cars on the outer lane (right-hand traffic).
     const lx = lineAt(bx), lz = lineAt(bz);
@@ -296,6 +303,7 @@ const DISTRICTS = {
     const { B, rng, ix0, ix1, iz0, iz1, bx, bz } = ctx;
     B.get('plaza').top(ix0, ix1, CURB + 0.005, iz0, iz1, 8);
     for (const t of [0.2, 0.8]) { ctx.prop('planter', ix0 + (ix1 - ix0) * t, iz0 - 0.6, 0.5); ctx.prop('planter', ix0 + (ix1 - ix0) * t, iz1 + 0.6, 0.5); }
+    for (const t of [0.35, 0.65]) { ctx.prop('plant', ix0 + (ix1 - ix0) * t, iz0 - 0.5, 0.35); ctx.prop('plant', ix0 + (ix1 - ix0) * t, iz1 + 0.5, 0.35); }
     const centerBoost = 1.5 - Math.max(Math.abs(bx - 4.5), Math.abs(bz - 4.5)); // 0 or 1
     const split = rng() < 0.65;
     const subs = split
@@ -429,6 +437,8 @@ const DISTRICTS = {
     B.get('path').top(x0 + 2, x1 - 2, CURB + 0.01, cz - 2, cz + 2, 4);
     B.get('path').top(cx - 2, cx + 2, CURB + 0.011, z0 + 2, z1 - 2, 4);
     for (let t = x0 + 8; t < x1 - 6; t += 14) { ctx.prop('parkLamp', t, cz + 2.6, 0.15); ctx.prop('parkLamp', cx + 2.6, t - x0 + z0, 0.15); }
+    for (let t = x0 + 15; t < x1 - 10; t += 14) { ctx.prop('bench', t, cz - 2.8, 0.6, 0); ctx.prop('bench', cx - 2.8, t - x0 + z0, 0.6, Math.PI / 2); }
+    for (const [dx, dz] of [[-6, -6], [-9, -9], [6, 6], [9, 9]]) ctx.prop('cafe', cx + dx, cz + dz, 1.1, rng() * 6);
     const px = cx + 17, pz = cz - 17;
     const pond = new THREE.CircleGeometry(11, 32).rotateX(-Math.PI / 2);
     B.get('water').geometry(pond, new THREE.Matrix4().makeTranslation(px, CURB + 0.02, pz));

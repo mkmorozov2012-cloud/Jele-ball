@@ -3,7 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Street props (CC0 Poly Haven models decimated by tools/blender/decimate_props.py), one InstancedMesh per material.
-const MODELS = { hydrant: 'fire_hydrant', trash: 'metal_trash_can', utility: 'utility_box_01', planter: 'planter_box_01', parkLamp: 'street_lamp_01' };
+const MODELS = { hydrant: 'fire_hydrant', trash: 'metal_trash_can', utility: 'utility_box_01', planter: 'planter_box_01', parkLamp: 'street_lamp_01',
+  bench: 'painted_wooden_bench', cafe: 'outdoor_table_chair_set_01', plant: 'potted_plant_02', bag: 'trashbag', barrier: 'concrete_road_barrier' };
 
 async function loadMerged(loader, name) {
   const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/props/${name}.glb`);
@@ -33,6 +34,7 @@ export async function addProps(scene, spots, lampNightMats) {
       }
       const im = new THREE.InstancedMesh(geo, mat, list.length);
       list.forEach((s, i) => im.setMatrixAt(i, m.compose(new THREE.Vector3(s.x, s.y, s.z), q.setFromAxisAngle(up, s.rot || 0), one)));
+      if (mat.alphaTest > 0 || mat.transparent) { mat.side = THREE.DoubleSide; mat.transparent = false; mat.alphaTest = 0.5; } // leaves
       im.castShadow = im.receiveShadow = true;
       im.computeBoundingSphere();
       scene.add(im);

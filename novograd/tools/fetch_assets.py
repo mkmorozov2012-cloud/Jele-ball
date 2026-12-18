@@ -23,7 +23,8 @@ TEXTURES = {  # name -> maps to fetch (1k jpg)
     'leafy_grass': ['diff', 'nor_gl'],
 }
 HDRIS = ['potsdamer_platz', 'venice_sunset', 'shanghai_bund']
-MODELS = ['fire_hydrant', 'metal_trash_can', 'utility_box_01', 'planter_box_01', 'street_lamp_01']
+MODELS = ['fire_hydrant', 'metal_trash_can', 'utility_box_01', 'planter_box_01', 'street_lamp_01',
+          'painted_wooden_bench', 'outdoor_table_chair_set_01', 'potted_plant_02', 'trashbag', 'concrete_road_barrier']
 
 
 def get(url, path):

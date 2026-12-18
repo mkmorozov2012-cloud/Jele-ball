@@ -1,5 +1,5 @@
 """Make game-ready props from the Poly Haven glTFs: keep one variant, centre it, decimate, export GLB.
-Run: python decimate_props.py -- tools/cache/models public/assets/props
+Run: python decimate_props.py -- tools/cache/models public/assets/props [names...]
 """
 import sys, bpy
 from mathutils import Vector
@@ -12,7 +12,14 @@ JOBS = {
     'utility_box_01': (lambda n: True, 900),
     'planter_box_01': (lambda n: True, 1500),
     'street_lamp_01': (lambda n: True, 2500),
+    'painted_wooden_bench': (lambda n: True, 700),
+    'outdoor_table_chair_set_01': (lambda n: True, 2500),
+    'potted_plant_02': (lambda n: True, 2500),
+    'trashbag': (lambda n: True, 600),
+    'concrete_road_barrier': (lambda n: True, 400),
 }
+only = sys.argv[sys.argv.index('--') + 3:]  # optional names to rebuild
+if only: JOBS = {k: v for k, v in JOBS.items() if k in only}
 
 def tris(objs):
     return sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in objs)
