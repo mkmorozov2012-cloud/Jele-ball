@@ -25,74 +25,33 @@ var linear_velocity: Vector3:
 func setup(k: String, paint: Color) -> void:
 	kind = k
 	add_child(model)
-	var body_m := StandardMaterial3D.new()
-	body_m.albedo_color = paint
-	body_m.metallic = 0.3
-	body_m.roughness = 0.35
-	body_m.clearcoat_enabled = true
-	var white := StandardMaterial3D.new()
-	white.albedo_color = Color(0.92, 0.92, 0.9)
-	white.roughness = 0.4
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.05, 0.08, 0.1)
-	glass.metallic = 0.8
-	glass.roughness = 0.05
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.08, 0.08, 0.08)
-	dark.roughness = 0.6
+	var scn: Node3D = load("res://assets/aircraft/%s.glb" % k).instantiate()
+	model.add_child(scn)
+	for mi in scn.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		for i in m.mesh.get_surface_count():
+			var mat := m.mesh.surface_get_material(i)
+			if mat and mat.resource_name == "Paint":
+				var c := StandardMaterial3D.new()
+				c.albedo_color = paint
+				c.metallic = 0.4
+				c.roughness = 0.3
+				c.clearcoat_enabled = true
+				c.clearcoat = 1.0
+				m.set_surface_override_material(i, c)
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	if kind == "plane":
-		spec = {"L": 10.0, "W": 11.0, "H": 3.0}
-		_part(_capsule(0.75, 9.0), Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(0, 1.6, 0)), white)
-		_part(_sphere(0.62, 0.5), Transform3D(Basis().scaled(Vector3(1, 0.8, 2.2)), Vector3(0, 2.15, -1.4)), glass)
-		_part(_box(Vector3(11.0, 0.14, 1.7)), Transform3D(Basis(), Vector3(0, 1.25, -0.6)), body_m)        # wing
-		_part(_box(Vector3(3.6, 0.1, 0.9)), Transform3D(Basis(), Vector3(0, 1.75, 4.0)), body_m)          # stabiliser
-		_part(_box(Vector3(0.12, 1.6, 1.2)), Transform3D(Basis(Vector3.RIGHT, -0.35), Vector3(0, 2.45, 4.0)), body_m) # fin
-		_part(_box(Vector3(5.0, 0.12, 0.25)), Transform3D(Basis(), Vector3(0, 1.6, 0.2)), body_m)          # stripe
-		for x in [-1.4, 1.4]:
-			_part(_box(Vector3(0.08, 1.0, 0.08)), Transform3D(Basis(), Vector3(x, 0.75, -0.3)), dark)
-			_part(_cyl(0.3, 0.18), Transform3D(Basis(Vector3.FORWARD, PI / 2), Vector3(x, 0.3, -0.3)), dark)
-		_part(_cyl(0.22, 0.14), Transform3D(Basis(Vector3.FORWARD, PI / 2), Vector3(0, 0.22, -3.4)), dark)
-		_part(_box(Vector3(0.06, 0.8, 0.06)), Transform3D(Basis(), Vector3(0, 0.6, -3.4)), dark)
-		_prop = Node3D.new()
-		_prop.position = Vector3(0, 1.6, -4.65)
-		model.add_child(_prop)
-		var blade := MeshInstance3D.new()
-		blade.mesh = _box(Vector3(2.2, 0.18, 0.05))
-		blade.material_override = dark
-		_prop.add_child(blade)
-		box.size = Vector3(2.0, 2.2, 9.5)
-		cs.position = Vector3(0, 1.3, 0)
+		spec = {"L": 9.6, "W": 10.6, "H": 3.0}
+		_prop = scn.find_child("Prop", true, false)
+		box.size = Vector3(1.8, 2.0, 9.4)
+		cs.position = Vector3(0, 1.0, 0)
 	else:
-		spec = {"L": 11.0, "W": 2.6, "H": 3.4}
-		_part(_sphere(1.25, 2.5), Transform3D(Basis().scaled(Vector3(1, 1, 1.6)), Vector3(0, 1.75, -0.3)), body_m)
-		_part(_sphere(1.0, 2.0), Transform3D(Basis().scaled(Vector3(1.05, 0.9, 1.1)), Vector3(0, 1.95, -1.4)), glass)
-		_part(_cyl(0.25, 6.0), Transform3D(Basis(Vector3.RIGHT, PI / 2) * Basis().scaled(Vector3(1, 1, 1)), Vector3(0, 2.0, 4.0)), body_m)
-		_part(_box(Vector3(0.1, 1.4, 0.9)), Transform3D(Basis(), Vector3(0, 2.5, 6.8)), body_m)
-		_part(_cyl(0.12, 0.6), Transform3D(Basis(), Vector3(0, 3.2, -0.3)), dark)
-		for x in [-1.0, 1.0]:
-			_part(_cyl(0.07, 4.2), Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(x, 0.12, -0.3)), dark)
-			for z in [-1.3, 0.8]:
-				_part(_box(Vector3(0.06, 0.6, 0.06)), Transform3D(Basis(Vector3.FORWARD, x * 0.3), Vector3(x * 0.9, 0.4, z)), dark)
-		_prop = Node3D.new()
-		_prop.position = Vector3(0, 3.5, -0.3)
-		model.add_child(_prop)
-		for a in [0.0, PI / 2]:
-			var bl := MeshInstance3D.new()
-			bl.mesh = _box(Vector3(11.0, 0.05, 0.32))
-			bl.material_override = dark
-			bl.rotation.y = a
-			_prop.add_child(bl)
-		_tail_rotor = Node3D.new()
-		_tail_rotor.position = Vector3(0.2, 2.5, 6.9)
-		model.add_child(_tail_rotor)
-		var tb := MeshInstance3D.new()
-		tb.mesh = _box(Vector3(0.04, 1.6, 0.15))
-		tb.material_override = dark
-		_tail_rotor.add_child(tb)
-		box.size = Vector3(2.4, 2.6, 5.0)
-		cs.position = Vector3(0, 1.4, -0.3)
+		spec = {"L": 10.0, "W": 2.6, "H": 3.4}
+		_prop = scn.find_child("Rotor", true, false)
+		_tail_rotor = scn.find_child("TailRotor", true, false)
+		box.size = Vector3(2.4, 2.4, 5.0)
+		cs.position = Vector3(0, 1.2, -0.2)
 	cs.shape = box
 	add_child(cs)
 	floor_max_angle = deg_to_rad(25)

@@ -17,6 +17,7 @@ var sfx := Sfx.new()
 var combat := Combat.new()
 var police := Police.new()
 var game := Game.new()
+var wildlife := Wildlife.new()
 var crowd := Crowd.new()
 var _frame := 0
 var args := {}
@@ -58,6 +59,8 @@ func _ready() -> void:
 	police.main = self
 	add_child(police)
 	player.terrain = terrain
+	add_child(wildlife)
+	wildlife.setup(self)
 	crowd.hit_by_car.connect(func(at): on_crime("hit", at))
 	game.setup.call_deferred(self)
 	add_child(game)
@@ -273,6 +276,34 @@ func _process(_dt: float) -> void:
 			if pf == 400: Input.action_release("run"); Input.action_press("forward")
 		if pf % 150 == 0:
 			print("pilot pf=", pf, " pos=", a.global_position.snapped(Vector3.ONE * 0.1), " v=", int(a.speed_kmh()), " pitch=", snappedf(a.pitch, 0.01), " crashed=", a.crashed, " floor=", a.is_on_floor())
+	if args.has("zoo") and _frame == 2:
+		# one of each species in a row in front of the camera, frozen in a walk pose
+		var fwd := Vector3(-sin(rig.yaw), 0, -cos(rig.yaw))
+		var side := Vector3(fwd.z, 0, -fwd.x)
+		var k := 0
+		for kind in Wildlife.SPECIES:
+			var a := Wildlife.Animal.new()
+			a.kind = kind
+			a.root = load("res://assets/animals/%s.glb" % kind).instantiate()
+			add_child(a.root)
+			var apos := player.global_position + fwd * 12.0 + side * (k - 2.5) * 3.2
+			apos.y = terrain.height(apos.x, apos.z)
+			a.root.global_position = apos
+			a.root.rotation.y = rig.yaw + PI / 2
+			for c in a.root.find_children("Leg_*", "Node3D", true, false):
+				c.rotation.x = 0.3 if c.name in ["Leg_FL", "Leg_RR"] else -0.3
+			k += 1
+	if args.has("lookanimal") and wildlife.animals.size() > 0 and _frame == 30:
+		var an = wildlife.animals[0]
+		for x in wildlife.animals:
+			if x.root.global_position.distance_to(player.global_position) < an.root.global_position.distance_to(player.global_position):
+				an = x
+		var d: Vector3 = an.root.global_position - player.global_position
+		player.global_position += d - d.normalized() * 32.0
+		player.global_position.y = terrain.height(player.global_position.x, player.global_position.z) + 0.3
+		rig.yaw = atan2(-d.x, -d.z)
+		rig.cam.fov = 35
+		print("look at ", an.kind)
 	if args.has("shot"):
 		_frame += 1
 		var frames: PackedStringArray = args.get("frames", "40").split(",")
@@ -280,7 +311,7 @@ func _process(_dt: float) -> void:
 			var path: String = args.shot if frames.size() == 1 else args.shot.replace(".png", "_%d.png" % _frame)
 			if DisplayServer.get_name() != "headless":
 				get_viewport().get_texture().get_image().save_png(path)
-			print("shot saved ", path, " phys=", Engine.get_physics_frames(), " traffic=", traffic.cars.size(), " peds=", crowd.peds.size(), " car_speed=", player.vehicle.speed_kmh() if player.vehicle else -1.0, " pos=", at)
+			print("shot saved ", path, " phys=", Engine.get_physics_frames(), " traffic=", traffic.cars.size(), " peds=", crowd.peds.size(), " animals=", wildlife.animals.size(), " car_speed=", player.vehicle.speed_kmh() if player.vehicle else -1.0, " pos=", at)
 			if str(_frame) == frames[-1]:
 				get_tree().quit()
 

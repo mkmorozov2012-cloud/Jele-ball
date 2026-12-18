@@ -222,7 +222,7 @@ void fragment() {
 func _scatter_trees() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
-	var tries := 320000
+	var tries := 600000
 	for i in tries:
 		var x := rng.randf_range(X0 + 50, X1 - 50)
 		var z := rng.randf_range(Z0 + 50, Z1 - 50)

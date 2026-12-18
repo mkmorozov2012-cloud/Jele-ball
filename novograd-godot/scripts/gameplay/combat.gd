@@ -94,7 +94,11 @@ func _fire() -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	var end: Vector3 = hit.position if hit else to
 	var ped: Crowd.Ped = main.crowd.ray_hit(from, end)
-	if ped:
+	var beast: Wildlife.Animal = main.wildlife.ray_hit(from, end)
+	if beast and not ped:
+		end = beast.root.global_position + Vector3(0, Wildlife.SPECIES[beast.kind].h, 0)
+		main.wildlife.hurt(beast, spec.dmg)
+	elif ped:
 		end = ped.root.global_position + Vector3(0, 1.1, 0)
 		main.crowd.knock(ped, dir * 0.4)
 		main.on_crime("murder", end)
@@ -108,7 +112,9 @@ func _fire() -> void:
 	_tracer(muzzle, end)
 	main.sfx.play(spec.snd, muzzle)
 	main.crowd.alarm(muzzle, 60.0)
-	main.on_crime("shots", muzzle)
+	main.wildlife.alarm(muzzle, 120.0)
+	if Terrain.state_index(muzzle.x) == 1 or main.crowd.peds.size() > 0 and main.crowd.peds.any(func(pe): return pe.root.global_position.distance_to(muzzle) < 60.0):
+		main.on_crime("shots", muzzle)
 	shot_fired.emit(muzzle)
 
 func _tracer(a: Vector3, b: Vector3) -> void:
