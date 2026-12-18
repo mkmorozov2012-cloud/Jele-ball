@@ -101,6 +101,7 @@ const burnt = new THREE.MeshStandardMaterial({ color: '#141210', roughness: 0.95
 // Damaged engines smoke, dead ones burn and then explode.
 function carEffects(dt) {
   for (const c of cars) {
+    if (c.drowned) continue; // flooded engine: no fire under water
     if (c.wrecked) { if (Math.random() < dt * 3) fx.emit(c.pos.x, c.pos.y + 1, c.pos.z, 'black'); continue; }
     if (c.health >= 50 || c.pos.distanceToSquared(camera.position) > 150 * 150) continue;
     const f = c.forward, hx = c.pos.x + f.x * c.spec.L * 0.35, hz = c.pos.z + f.y * c.spec.L * 0.35, hy = c.pos.y + c.spec.H * 0.75;
@@ -408,6 +409,7 @@ function updatePlaying(dt) {
   state.lastHurt += dt;
   if (player.health < 100 && state.lastHurt > 6 && player.health > 0) player.health = Math.min(100, player.health + dt * 2);
   if (player.health <= 0) die();
+  if (player.vehicle?.drowned && Math.abs(player.vehicle.speed) < 8) { hud.toast('Машина утонула', 2); exitCar(); }
 
   // Interaction prompt.
   promptText = actPrompt;
@@ -473,6 +475,7 @@ function frame(timestamp) {
       camera.lookAt(0, 30, 0);
     }
     env.update(dt, player.pos, camera, q);
+    city.region.update(dt, timestamp / 1000);
     pickups.update(dt, state.time);
     lights.update(dt);
     if (state.mode === 'playing') carEffects(dt);

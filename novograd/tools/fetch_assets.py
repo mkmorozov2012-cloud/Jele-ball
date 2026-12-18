@@ -13,6 +13,7 @@ ROOT = os.path.join(os.path.dirname(__file__), '..', 'public', 'assets', 'ph')
 CACHE = os.path.join(os.path.dirname(__file__), 'cache')
 TEXTURES = {  # name -> maps to fetch (1k jpg)
     'asphalt_05': ['nor_gl', 'arm'],
+    'coast_sand_01': ['diff', 'nor_gl'],
     'concrete_pavement': ['diff', 'nor_gl', 'arm'],
     'concrete_tile_facade': ['diff', 'nor_gl', 'arm'],
     'box_profile_metal_sheet': ['diff', 'nor_gl', 'arm'],

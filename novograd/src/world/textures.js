@@ -20,9 +20,10 @@ export function loadPhotos() {
     img.onerror = () => res();
     img.src = `${import.meta.env.BASE_URL}assets/ph/tex/${file}.jpg`;
   });
-  const scans = ['asphalt_05', 'concrete_pavement', 'concrete_tile_facade', 'box_profile_metal_sheet', 'white_stucco', 'brick_wall_001', 'beige_wall_001', 'concrete_floor_02', 'leafy_grass'];
+  const scans = ['asphalt_05', 'concrete_pavement', 'concrete_tile_facade', 'box_profile_metal_sheet', 'white_stucco', 'brick_wall_001', 'beige_wall_001', 'concrete_floor_02', 'leafy_grass', 'coast_sand_01'];
   const jobs = [load('asphalt', 'asphalt.jpg'), load('facade', 'facade_glass.jpg')];
-  for (const n of scans) for (const m of ['diff', 'nor_gl', 'arm']) if (!(m === 'diff' && n === 'asphalt_05') && !(m === 'arm' && n === 'leafy_grass')) jobs.push(ph(`${n}_${m}`, `${n}_${m}`));
+  jobs.push(new Promise((res) => { const img = new Image(); img.onload = () => { photos.waternormals = img; res(); }; img.onerror = () => res(); img.src = `${import.meta.env.BASE_URL}assets/water/waternormals.jpg`; }));
+  for (const n of scans) for (const m of ['diff', 'nor_gl', 'arm']) if (!(m === 'diff' && n === 'asphalt_05') && !(m === 'arm' && (n === 'leafy_grass' || n === 'coast_sand_01'))) jobs.push(ph(`${n}_${m}`, `${n}_${m}`));
   return Promise.all(jobs);
 }
 

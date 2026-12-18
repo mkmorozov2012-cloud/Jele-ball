@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CAR_TYPES, createCarMesh } from './carModels.js';
 import { groundY } from '../world/city.js';
+import { WATER_Y } from '../world/region.js';
 
 let nextId = 1;
 
@@ -56,6 +57,7 @@ export class Vehicle {
     const s = this.spec;
     const fwd = this.forward, right = new THREE.Vector2(-fwd.y, fwd.x); // at heading 0: fwd +z, right -x
     let vf = this.vel.dot(fwd), vl = this.vel.dot(right);
+    if (this.drowned) { vf *= 1 - Math.min(1, dt * 1.5); vl *= 1 - Math.min(1, dt * 1.5); } // water drag
     const dead = this.health <= 0 || this.wrecked;
     const throttle = ctl && !dead ? ctl.throttle * (this.health < 25 ? 0.55 : 1) : 0, brake = ctl ? ctl.brake : 0, hand = ctl ? ctl.handbrake : (this.driver ? 0 : 1);
 
@@ -88,7 +90,8 @@ export class Vehicle {
 
     this.collideStatic(col);
     const gy = groundY(this.pos.x, this.pos.z);
-    this.pos.y += (gy - this.pos.y) * Math.min(1, dt * 12);
+    this.pos.y += (gy - this.pos.y) * Math.min(1, dt * (this.drowned ? 0.6 : 12)); // sinks slowly
+    if (gy < WATER_Y - 1.1 && this.pos.y < WATER_Y - 0.4) { this.drowned = true; this.health = 0; }
 
     // Visual body motion.
     const accelF = (vf - (this._lastVf ?? vf)) / Math.max(dt, 1e-3);

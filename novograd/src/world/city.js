@@ -6,6 +6,7 @@ import { CollisionWorld } from '../core/collision.js';
 import { BuilderSet } from './meshBuilder.js';
 import { createMaterials } from './materials.js';
 import { signTexture, glowTexture } from './textures.js';
+import { buildRegion, regionY, regionDistrict, terrainY } from './region.js';
 
 const SIDEWALK = 4;
 const SPECIAL = { '2,2': 'park', '7,7': 'park', '5,1': 'park', '1,5': 'gas', '8,4': 'gas', '4,7': 'parking', '6,2': 'parking' };
@@ -22,11 +23,11 @@ export function districtOf(bx, bz) {
   return 'residential';
 }
 
-export const DISTRICT_NAMES = { downtown: 'Деловой центр', residential: 'Старый город', rich: 'Серебряные холмы', industrial: 'Промзона', park: 'Парк', gas: 'Заправка', parking: 'Парковка', outskirts: 'Пригород', highway: 'Кольцевая трасса' };
+export const DISTRICT_NAMES = { island: 'Остров Лазурный', airport: 'Аэропорт Новоград', bridge: 'Морской мост', beach: 'Пляж', sea: 'Море', lake: 'Озеро', downtown: 'Деловой центр', residential: 'Старый город', rich: 'Серебряные холмы', industrial: 'Промзона', park: 'Парк', gas: 'Заправка', parking: 'Парковка', outskirts: 'Пригород', highway: 'Кольцевая трасса' };
 
 // Ground height: sidewalks/blocks are raised by CURB, roads and countryside sit at 0.
 export function groundY(x, z) {
-  if (Math.abs(x) > HALF_CITY - ROAD / 2 || Math.abs(z) > HALF_CITY - ROAD / 2) return 0;
+  if (Math.abs(x) > HALF_CITY - ROAD / 2 || Math.abs(z) > HALF_CITY - ROAD / 2) return regionY(x, z);
   const fx = (((x + HALF_CITY) % BLOCK) + BLOCK) % BLOCK, fz = (((z + HALF_CITY) % BLOCK) + BLOCK) % BLOCK;
   const inRoad = (f) => f < ROAD / 2 || f > BLOCK - ROAD / 2;
   return inRoad(fx) || inRoad(fz) ? 0 : CURB;
@@ -34,6 +35,8 @@ export function groundY(x, z) {
 
 export function districtAt(x, z) {
   if (Math.abs(x) > HALF_CITY || Math.abs(z) > HALF_CITY) {
+    const r = regionDistrict(x, z);
+    if (r) return r;
     const e = Math.max(Math.abs(x), Math.abs(z));
     return Math.abs(e - HIGHWAY) < HIGHWAY_W ? 'highway' : 'outskirts';
   }
@@ -101,16 +104,7 @@ export function buildCity(scene) {
   };
 
   // ---------- ground, roads, highway ----------
-  const groundMat = mats.grass.clone();
-  for (const k of ['map', 'normalMap']) if (groundMat[k]) { groundMat[k] = groundMat[k].clone(); groundMat[k].repeat.set(1000, 1000); }
-  // Terrain with a hole under the city slab (the city has its own surfaces).
-  const gShape = new THREE.Shape([new THREE.Vector2(-2500, -2500), new THREE.Vector2(2500, -2500), new THREE.Vector2(2500, 2500), new THREE.Vector2(-2500, 2500)]);
-  const hole = HALF_CITY - ROAD / 2;
-  gShape.holes.push(new THREE.Path([new THREE.Vector2(-hole, -hole), new THREE.Vector2(-hole, hole), new THREE.Vector2(hole, hole), new THREE.Vector2(hole, -hole)]));
-  const gGeo = new THREE.ShapeGeometry(gShape).rotateX(-Math.PI / 2);
-  gGeo.attributes.uv.array.forEach((v, i, a) => (a[i] = v / 5000 + 0.5));
-  const ground = new THREE.Mesh(gGeo, groundMat);
-  ground.position.y = -0.03; ground.receiveShadow = true; root.add(ground);
+  // terrain (with beaches, sea, lake) is built by region.js
 
   const segLen = BLOCK - ROAD; // 74
   const segGeo = new THREE.PlaneGeometry(ROAD, segLen).rotateX(-Math.PI / 2);
@@ -222,6 +216,7 @@ export function buildCity(scene) {
     const e = Math.max(Math.abs(x), Math.abs(z));
     if (e < HALF_CITY + 25 || Math.abs(e - HIGHWAY) < HIGHWAY_W / 2 + 6) continue;
     if (Math.abs(x) < 14 || Math.abs(z) < 14) continue; // connector roads
+    if (regionDistrict(x, z) || terrainY(x, z) < 0 || (Math.abs(x - 450) < 14 && z > 0)) continue; // water, beach, airport, island road
     tree(x, z, e < HIGHWAY + 200, rng.range(0.9, 1.8));
   }
   // Distant hills: unaffected by fog-of-draw-distance culling, give the city a horizon.
@@ -229,6 +224,7 @@ export function buildCity(scene) {
   for (let i = 0; i < 36; i++) {
     const a = (i / 36) * Math.PI * 2 + rng() * 0.1, r = rng.range(1500, 1900);
     const h = rng.range(80, 220), w = rng.range(220, 420);
+    if (Math.sin(a) * r > 500 || (Math.cos(a) * r < -900 && Math.abs(Math.sin(a) * r) < 1300)) continue; // sea and airport side
     const hill = new THREE.Mesh(new THREE.ConeGeometry(w, h, 7, 2), hillMat);
     hill.position.set(Math.cos(a) * r, h / 2 - 5, Math.sin(a) * r);
     hill.rotation.y = rng() * 6;
@@ -241,9 +237,11 @@ export function buildCity(scene) {
     pickupSpots.push(new THREE.Vector3(s * (HIGHWAY + 30), 0, t));
   }
 
+  const region = buildRegion({ root, mats, col, rng, tree, streetLight, building, BuilderSet, map, carSpots, pickupSpots, bctx: (B) => ({ B, col, map, rng, mats }) });
+
   root.add(trunks.done(), crowns.done(), poles.done(), lamps.done(), glows.done());
 
-  return { root, chunks, col, mats, carSpots, pickupSpots, map, glowMat, lampMat, props };
+  return { root, chunks, col, mats, carSpots, pickupSpots, map, glowMat, lampMat, props, region };
 }
 
 // ---------- district generators ----------

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { groundY } from '../world/city.js';
+import { WATER_Y } from '../world/region.js';
 import { characterReady, createCharacter } from './character.js';
 
 const WALK = 2.6, RUN = 6.8, CROUCH = 1.4, JUMP = 5.2, GRAVITY = 18, RADIUS = 0.35;
@@ -97,7 +98,14 @@ export class Player {
     this.vel.y -= GRAVITY * dt;
     this.pos.addScaledVector(this.vel, dt);
 
-    const g = groundY(this.pos.x, this.pos.z);
+    let g = groundY(this.pos.x, this.pos.z);
+    this.swimming = g < WATER_Y - 1.25;
+    if (this.swimming) { // float with the head above the surface, slow strokes
+      g = WATER_Y - 1.3;
+      const sp = Math.hypot(this.vel.x, this.vel.z);
+      if (sp > 2.2) { this.vel.x *= 2.2 / sp; this.vel.z *= 2.2 / sp; }
+      if (this.vel.y > 0) this.vel.y = 0;
+    }
     if (this.pos.y <= g) {
       if (!this.grounded && this.vel.y < -12) this.health -= (-this.vel.y - 12) * 6; // fall damage
       this.pos.y = g; this.vel.y = 0; this.grounded = true;
