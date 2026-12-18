@@ -130,6 +130,7 @@ func _spawn_cars() -> void:
 		c.global_position = s[0] + Vector3(0, 0.6, 0)
 		c.rotation.y = s[1]
 		cars.append(c)
+		track(c)
 
 ## Planes on the runways, helicopters on the aprons and on the casino roof.
 func _spawn_aircraft() -> void:
@@ -175,6 +176,22 @@ func _enter(c) -> void:
 		rig.yaw = atan2(-c.global_basis.z.x, -c.global_basis.z.z) + PI
 
 ## Pull the driver out of an AI car: it becomes a real drivable car.
+## Explosions: hurt whoever is inside or close, scare people, call the police in town.
+func track(c: Car) -> void:
+	c.exploded.connect(func(car: Car):
+		var at := car.global_position
+		sfx.play("explosion", at, 6.0)
+		crowd.alarm(at, 80.0)
+		wildlife.alarm(at, 150.0)
+		if player.vehicle == car:
+			_exit_car()
+			player.hurt(200.0)
+		elif player.global_position.distance_to(at) < 6.0:
+			player.hurt(60.0)
+		for o in cars:
+			if o != car and is_instance_valid(o) and o.global_position.distance_to(at) < 6.0:
+				o.hurt(60.0))
+
 func on_crime(kind: String, at: Vector3) -> void:
 	police.crime(kind, at)
 
@@ -191,6 +208,7 @@ func spawn_car_at(t: String, at: Vector3) -> void:
 	add_child(c)
 	c.global_position = at
 	cars.append(c)
+	track(c)
 
 func _steal(tc: Traffic.TCar) -> void:
 	if not tc:
@@ -202,6 +220,7 @@ func _steal(tc: Traffic.TCar) -> void:
 	add_child(c)
 	c.global_transform = Transform3D(xf.basis, xf.origin + Vector3(0, 0.4, 0))
 	cars.append(c)
+	track(c)
 	_enter(c)
 	crowd.alarm(xf.origin, 25.0)
 	if randf() < 0.5:
@@ -222,7 +241,7 @@ func _exit_car() -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("car"):
 		if player.vehicle:
-			if player.vehicle.linear_velocity.length() < 6 or (player.vehicle is Aircraft and player.vehicle.crashed):
+			if player.vehicle.linear_velocity.length() < 6 or (player.vehicle is Car and player.vehicle.wrecked) or (player.vehicle is Aircraft and player.vehicle.crashed):
 				_exit_car()
 		else:
 			var c = _nearest_air(7.0)
@@ -378,6 +397,14 @@ func _autotest() -> void:
 	# mission start + save
 	game._start_mission(4)
 	print("T mission: ", game.mission.name if game.mission else "none", " objective=", hud.objective.text)
+	spawn_car_at("orion", player.global_position + Vector3(4, 1, 0))
+	var vc: Car = cars[-1]
+	await _wait(30)
+	var h0 := player.health
+	for i in 12:
+		vc.hurt(10.0)
+	await _wait(30)
+	print("T car: wrecked=", vc.wrecked, " hp=", vc.hp, " player health ", h0, " -> ", player.health)
 	game.save_game()
 	print("T saved: ", FileAccess.file_exists(Game.SAVE))
 	get_tree().quit()

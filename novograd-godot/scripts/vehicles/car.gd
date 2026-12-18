@@ -41,6 +41,87 @@ var _stuck := 0.0
 var _rev := 0.0
 var _t := 0.0
 var hp := 100.0
+var wrecked := false
+var _prev_v := Vector3.ZERO
+var _smoke: GPUParticles3D
+signal exploded(car: Car)
+
+func hurt(dmg: float, _from := Vector3.ZERO) -> void:
+	if wrecked:
+		return
+	hp -= dmg
+	if hp < 40.0 and not _smoke:
+		_smoke = Car.particles(Color(0.25, 0.25, 0.25, 0.6), false, 40, 2.5)
+		_smoke.position = Vector3(0, spec.H * 0.8, spec.L * 0.35)
+		add_child(_smoke)
+	if hp <= 0.0:
+		_explode()
+
+func _explode() -> void:
+	wrecked = true
+	driven = false
+	ai = false
+	siren = false
+	if _snd:
+		_snd.stop()
+	var fire := Car.particles(Color(1.0, 0.45, 0.1, 0.9), true, 60, 1.6)
+	fire.position = Vector3(0, spec.H * 0.7, 0)
+	add_child(fire)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1, 0.5, 0.15)
+	l.light_energy = 8.0
+	l.omni_range = 18.0
+	l.position = Vector3(0, 2, 0)
+	add_child(l)
+	apply_central_impulse(Vector3(randf_range(-1, 1), 4.0, randf_range(-1, 1)) * mass)
+	apply_torque_impulse(Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * mass * 1.5)
+	for mi in find_children("*", "MeshInstance3D", true, false):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.05, 0.045, 0.04)
+		m.roughness = 1.0
+		mi.material_override = m
+	exploded.emit(self)
+
+## Billboard smoke / fire.
+static func particles(col: Color, emissive: bool, amount: int, life: float) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = life
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3.UP
+	pm.spread = 15.0
+	pm.initial_velocity_min = 1.5
+	pm.initial_velocity_max = 3.0
+	pm.gravity = Vector3(0, 0.6, 0)
+	pm.scale_min = 0.6
+	pm.scale_max = 1.6
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.5
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.4))
+	curve.add_point(Vector2(1, 1.6))
+	var ct := CurveTexture.new()
+	ct.curve = curve
+	pm.scale_curve = ct
+	var grad := Gradient.new()
+	grad.set_color(0, col)
+	grad.set_color(1, Color(col.r * 0.3, col.g * 0.3, col.b * 0.3, 0.0))
+	var gt := GradientTexture1D.new()
+	gt.gradient = grad
+	pm.color_ramp = gt
+	p.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(1.2, 1.2)
+	var m := StandardMaterial3D.new()
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if emissive else BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	if emissive:
+		m.albedo_color = Color(3, 3, 3)
+	q.material = m
+	p.draw_pass_1 = q
+	return p
 
 func setup(t: String, paint: Color) -> void:
 	type = t
@@ -98,6 +179,15 @@ static func model(t: String, paint: Color) -> Node3D:
 	return scn
 
 func _physics_process(dt: float) -> void:
+	# crash damage from sudden changes of velocity
+	var dv := (linear_velocity - _prev_v).length()
+	_prev_v = linear_velocity
+	if dv > 7.0 and not wrecked:
+		hurt((dv - 7.0) * 5.0)
+	if wrecked:
+		engine_force = 0.0
+		brake = mass * 0.05
+		return
 	var thr := 0.0
 	var brk := 0.0
 	var st := 0.0

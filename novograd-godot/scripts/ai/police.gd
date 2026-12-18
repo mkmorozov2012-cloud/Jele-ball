@@ -168,3 +168,5 @@ func _spawn_car(p: Vector3) -> void:
 	c.crew = 2
 	c.siren = true
 	cars.append(c)
+	main.cars.append(c)
+	main.track(c)
