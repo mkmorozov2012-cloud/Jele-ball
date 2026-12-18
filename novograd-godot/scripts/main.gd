@@ -2,7 +2,10 @@ extends Node3D
 ## NOVOGRAD (Godot): builds the world, spawns the hero and cars, handles F (enter/exit car) and Esc.
 ## Test hook: `-- --shot=<png> [--view=x,z,yaw,pitch] [--time=h] [--frames=n] [--drive]` saves a screenshot and quits.
 
-var city := City.new()
+var terrain := Terrain.new()
+var marks := Landmarks.new()
+var towns: Array[City] = [City.new(Vector3.ZERO, 22, "metro"), City.new(Vector3(-4000, 0, 0), 8, "town"), City.new(Vector3(4000, 0, 0), 6, "ski")]
+var city: City = towns[0]
 var sky := SkyRig.new()
 var player := Player.new()
 var rig := CameraRig.new()
@@ -17,11 +20,23 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=", true, 1)
 		_args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	add_child(sky)
-	add_child(city)
-	city.build()
-	sky.city = city
+	for t in towns:
+		terrain.towns.append([t.origin.x, t.origin.z, t.half])
+		terrain.flats.append([t.origin.x, t.origin.z, t.half + 20.0, t.half + 20.0])
+	marks.plan(terrain)
+	var t0 := Time.get_ticks_msec()
+	add_child(terrain)
+	terrain.build(self)
+	var t1 := Time.get_ticks_msec()
+	for t in towns:
+		add_child(t)
+		t.build()
+	add_child(marks)
+	marks.build(city)
+	print("world built: terrain %d ms, towns+landmarks %d ms" % [t1 - t0, Time.get_ticks_msec() - t1])
+	sky.cities = towns
 	add_child(player)
-	player.global_position = Vector3(City.line_at(City.GRID / 2) + 11.0, City.CURB + 0.1, City.line_at(City.GRID / 2) + 30.0)
+	player.global_position = Vector3(city.line_x(11) + 11.0, City.CURB + 0.1, city.line_z(11) + 30.0)
 	add_child(rig)
 	rig.target = player
 	rig.global_position = player.global_position
@@ -42,10 +57,18 @@ func _ready() -> void:
 		sky.running = false
 		if _args.has("view"):
 			var v: PackedStringArray = _args.view.split(",")
-			player.global_position = Vector3(float(v[0]), City.CURB + 0.2, float(v[1]))
+			player.global_position = Vector3(float(v[0]), maxf(terrain.height(float(v[0]), float(v[1])), 0.0) + City.CURB + 0.3, float(v[1]))
 			rig.yaw = float(v[2])
 			rig.pitch = float(v[3])
 			player.facing = rig.yaw + PI
+		if _args.has("cam"): # free camera for overview shots: x,y,z,yaw,pitch
+			var v: PackedStringArray = _args.cam.split(",")
+			var cam := Camera3D.new()
+			cam.far = 9000
+			add_child(cam)
+			cam.global_position = Vector3(float(v[0]), float(v[1]), float(v[2]))
+			cam.rotation = Vector3(float(v[4]), float(v[3]), 0)
+			cam.make_current()
 		if _args.has("drive"):
 			var c := _nearest_car(1e9)
 			_enter(c)
@@ -114,7 +137,12 @@ func _unhandled_input(e: InputEvent) -> void:
 func _process(_dt: float) -> void:
 	player.view_yaw = rig.yaw
 	var at: Vector3 = player.vehicle.global_position if player.vehicle else player.global_position
-	hud.district.text = city.district_at(at)
+	var dn := ""
+	for t in towns:
+		dn = t.district_at(at)
+		if dn != "":
+			break
+	hud.district.text = Terrain.STATES[Terrain.state_index(at.x)] + ("  ·  " + dn if dn != "" else "")
 	hud.clock.text = "%02d:%02d" % [int(sky.time), int(fmod(sky.time, 1.0) * 60)]
 	hud.speed.text = ("%d км/ч" % int(player.vehicle.speed_kmh())) if player.vehicle else ""
 	if _args.has("debug") and Engine.get_process_frames() == 10:
@@ -133,6 +161,6 @@ func _process(_dt: float) -> void:
 			var path: String = _args.shot if frames.size() == 1 else _args.shot.replace(".png", "_%d.png" % _frame)
 			if DisplayServer.get_name() != "headless":
 				get_viewport().get_texture().get_image().save_png(path)
-			print("shot saved ", path, " car_speed=", player.vehicle.speed_kmh() if player.vehicle else -1.0, " pos=", at)
+			print("shot saved ", path, " phys=", Engine.get_physics_frames(), " car_speed=", player.vehicle.speed_kmh() if player.vehicle else -1.0, " pos=", at)
 			if str(_frame) == frames[-1]:
 				get_tree().quit()

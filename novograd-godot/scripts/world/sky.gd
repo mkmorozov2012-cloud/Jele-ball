@@ -9,7 +9,7 @@ var running := true
 var sun := DirectionalLight3D.new()
 var env := Environment.new()
 var sky_mat := PhysicalSkyMaterial.new()
-var city: City
+var cities: Array[City] = []
 var amb_override := -1.0
 
 func _ready() -> void:
@@ -42,8 +42,8 @@ func _ready() -> void:
 	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 120.0
-	env.fog_depth_end = 1600.0
+	env.fog_depth_begin = 250.0
+	env.fog_depth_end = 5000.0
 	env.fog_aerial_perspective = 0.85
 	env.fog_sky_affect = 0.2
 	env.volumetric_fog_enabled = true
@@ -90,15 +90,16 @@ func _apply() -> void:
 	var night := 1.0 - clampf((elev + 6.0) / 12.0, 0.0, 1.0)
 	RenderingServer.global_shader_parameter_set("night", night)
 	env.fog_light_color = Color(0.55, 0.62, 0.72).lerp(Color(0.05, 0.06, 0.09), night)
-	if city and city.mats.has("lamp_lens"):
-		city.mats.lamp_lens.emission_energy_multiplier = night * 8.0
+	for city in cities:
+		if city.mats.has("lamp_lens"):
+			city.mats.lamp_lens.emission_energy_multiplier = night * 8.0
 	_lamp_pool(night)
 
 # Real lights only for the street lamps nearest to the camera (a fixed pool, moved every 0.5 s).
 var _pool: Array[SpotLight3D] = []
 var _pool_t := 0.0
 func _lamp_pool(night: float) -> void:
-	if not city or city.lamp_points.is_empty():
+	if cities.is_empty():
 		return
 	if _pool.is_empty():
 		for i in 32:
@@ -121,9 +122,10 @@ func _lamp_pool(night: float) -> void:
 	_pool_t = 0.5
 	var c := cam.global_position
 	var pts: Array[Vector3] = []
-	for q in city.lamp_points:
-		if absf(q.x - c.x) < 140.0 and absf(q.z - c.z) < 140.0:
-			pts.append(q)
+	for city in cities:
+		for q in city.lamp_points:
+			if absf(q.x - c.x) < 140.0 and absf(q.z - c.z) < 140.0:
+				pts.append(q)
 	pts.sort_custom(func(a, b): return a.distance_squared_to(c) < b.distance_squared_to(c))
 	for i in mini(_pool.size(), pts.size()):
 		_pool[i].global_position = pts[i] - Vector3(0, 0.15, 0)

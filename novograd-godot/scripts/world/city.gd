@@ -1,12 +1,11 @@
 class_name City
 extends Node3D
-## Procedural city: a 22x22 grid of blocks (90 m apart, 16 m roads, ~2 km across) with raised sidewalks,
-## districts, buildings with window facades, street lights and kerbside parking spots.
+## Procedural town on a grid of blocks (90 m apart, 16 m roads) with raised sidewalks, districts,
+## buildings with window facades, street lights and kerbside parking spots.
+## style: "metro" (22x22 coastal metropolis), "town" (small quiet town), "ski" (snowy resort village).
 
 const BLOCK := 90.0
 const ROAD := 16.0
-const GRID := 22
-const HALF := BLOCK * GRID / 2.0
 const CURB := 0.15
 const SIDEWALK := 4.0
 const RING := 1250.0  # ring highway around the city
@@ -25,15 +24,39 @@ var _light_xf: Array[Transform3D] = []
 var _tree_xf: Array[Transform3D] = []
 var lamp_points: Array[Vector3] = [] # lamp heads, for night lights
 
-static func line_at(i: int) -> float:
-	return -HALF + i * BLOCK
+var origin := Vector3.ZERO
+var grid := 22
+var style := "metro"
+var half := BLOCK * 11.0
 
-static func district_of(bx: int, bz: int) -> String:
+func _init(o := Vector3.ZERO, g := 22, st := "metro") -> void:
+	origin = o
+	grid = g
+	style = st
+	half = BLOCK * g / 2.0
+
+func line_x(i: int) -> float:
+	return origin.x - half + i * BLOCK
+
+func line_z(i: int) -> float:
+	return origin.z - half + i * BLOCK
+
+func district_of(bx: int, bz: int) -> String:
 	var key := "%d,%d" % [bx, bz]
+	var c := (grid - 1) / 2.0
+	var d: float = max(abs(bx - c), abs(bz - c))
+	if style == "town":
+		if key == "2,5" or key == "5,1":
+			return "park"
+		if d <= 0.5:
+			return "residential"
+		if bz >= 6 and bx <= 1:
+			return "industrial"
+		return "suburbs"
+	if style == "ski":
+		return {"2,2": "nightlife", "3,2": "residential", "2,3": "plaza"}.get(key, "suburbs")
 	if SPECIAL.has(key):
 		return SPECIAL[key]
-	var c := (GRID - 1) / 2.0
-	var d: float = max(abs(bx - c), abs(bz - c))
 	if d <= 2.5:
 		return "downtown"
 	if bx >= 14 and bx <= 16 and bz >= 9 and bz <= 12:
@@ -47,19 +70,19 @@ static func district_of(bx: int, bz: int) -> String:
 	return "residential"
 
 func district_at(p: Vector3) -> String:
-	if abs(p.x) > HALF + 8 or abs(p.z) > HALF + 8:
-		return DISTRICT_NAMES.outskirts
-	var bx := clampi(int(floor((p.x + HALF) / BLOCK)), 0, GRID - 1)
-	var bz := clampi(int(floor((p.z + HALF) / BLOCK)), 0, GRID - 1)
+	var l := p - origin
+	if abs(l.x) > half + 8 or abs(l.z) > half + 8:
+		return ""
+	var bx := clampi(int(floor((l.x + half) / BLOCK)), 0, grid - 1)
+	var bz := clampi(int(floor((l.z + half) / BLOCK)), 0, grid - 1)
 	return DISTRICT_NAMES[district_of(bx, bz)]
 
 # ---------------------------------------------------------------------------------------------
 func build() -> void:
-	rng.seed = 77
+	rng.seed = 77 + grid
 	_materials()
-	_ground()
-	for bx in GRID:
-		for bz in GRID:
+	for bx in grid:
+		for bz in grid:
 			_block(bx, bz)
 	_street_lights()
 	_trees()
@@ -123,31 +146,6 @@ func _materials() -> void:
 	mats.house_b = _facade("brick_wall_001", Vector2(3.6, 3.0), Vector2(1.3, 1.5), Color(0.08, 0.09, 0.1), Color.WHITE, 2.5, 0.0, 0.9)
 	mats.metal = _facade("box_profile_metal_sheet", Vector2(9.0, 6.0), Vector2(4.0, 1.0), Color(0.15, 0.17, 0.18), Color(0.85, 0.88, 0.9), 3.0, 0.0, 4.2)
 
-func _ground() -> void:
-	var gm := ShaderMaterial.new()
-	gm.shader = preload("res://scripts/world/ground.gdshader")
-	gm.set_shader_parameter("asphalt_albedo", _tex("asphalt"))
-	gm.set_shader_parameter("asphalt_normal", _tex("asphalt_05_nor_gl"))
-	gm.set_shader_parameter("asphalt_orm", _tex("asphalt_05_arm"))
-	gm.set_shader_parameter("grass_albedo", _tex("leafy_grass_diff"))
-	gm.set_shader_parameter("grass_normal", _tex("leafy_grass_nor_gl"))
-	var pm := PlaneMesh.new()
-	gm.set_shader_parameter("half_city", HALF)
-	gm.set_shader_parameter("ring", RING)
-	pm.size = Vector2(8000, 8000)
-	pm.subdivide_width = 160
-	pm.subdivide_depth = 160
-	var mi := MeshInstance3D.new()
-	mi.mesh = pm
-	mi.material_override = gm
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	var body := StaticBody3D.new()
-	var cs := CollisionShape3D.new()
-	cs.shape = WorldBoundaryShape3D.new()
-	body.add_child(cs)
-	add_child(body)
-
 func _box_col(body: StaticBody3D, x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
 	var cs := CollisionShape3D.new()
 	var b := BoxShape3D.new()
@@ -210,10 +208,10 @@ func _block(bx: int, bz: int) -> void:
 	_maxh = 0.0
 	var body := StaticBody3D.new()
 	add_child(body)
-	var x0 := line_at(bx) + ROAD / 2
-	var x1 := line_at(bx + 1) - ROAD / 2
-	var z0 := line_at(bz) + ROAD / 2
-	var z1 := line_at(bz + 1) - ROAD / 2
+	var x0 := line_x(bx) + ROAD / 2
+	var x1 := line_x(bx + 1) - ROAD / 2
+	var z0 := line_z(bz) + ROAD / 2
+	var z1 := line_z(bz + 1) - ROAD / 2
 	var kind := district_of(bx, bz)
 	blocks.append({"x0": x0, "x1": x1, "z0": z0, "z1": z1, "kind": kind})
 	var B := MeshBuilder.new()
@@ -228,7 +226,7 @@ func _block(bx: int, bz: int) -> void:
 	match kind:
 		"downtown":
 			B.top("plaza", ix0, ix1, CURB + 0.004, iz0, iz1)
-			var centre: float = (2.5 - max(abs(bx - 10.5), abs(bz - 10.5))) * 0.6
+			var centre: float = (2.5 - max(abs(bx - (grid - 1) / 2.0), abs(bz - (grid - 1) / 2.0))) * 0.6
 			var subs := [[ix0, ix1, iz0, iz1]]
 			if rng.randf() < 0.65:
 				var mx := (ix0 + ix1) / 2
@@ -298,7 +296,7 @@ func _block(bx: int, bz: int) -> void:
 				var w := rng.randf_range(10, 15)
 				var d := rng.randf_range(8, 11)
 				var mat: String = ["villa", "house_s", "house_b"][rng.randi() % 3]
-				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, rng.randf_range(5.5, 7.0), mat, false, "tiles" if rng.randf() < 0.6 else "slate")
+				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, rng.randf_range(5.5, 7.0), mat, false, "slate" if style == "ski" or rng.randf() < 0.4 else "tiles")
 				if rng.randf() < 0.7:
 					_tree_xf.append(_tree_at(cx + rng.randf_range(-cw / 2 + 3, cw / 2 - 3), (iz0 + iz1) / 2 + rng.randf_range(-6, 6)))
 		"nightlife":
@@ -435,48 +433,8 @@ func _street_lights() -> void:
 		mmi.multimesh = mm
 		add_child(mmi)
 
-# Trees: crossed-quad impostors from the forest atlas (4 variants side by side).
 func _trees() -> void:
-	var sh := Shader.new()
-	sh.code = """
-shader_type spatial;
-render_mode cull_disabled;
-uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic;
-varying float variant;
-void vertex() { variant = INSTANCE_CUSTOM.r; NORMAL = vec3(0.0, 1.0, 0.0); }
-void fragment() {
-	vec4 c = texture(atlas, vec2((UV.x + variant) * 0.25, UV.y));
-	if (c.a < 0.45) discard;
-	ALBEDO = c.rgb * 1.1;
-	ROUGHNESS = 0.9;
-	BACKLIGHT = vec3(0.35, 0.4, 0.2);
-}
-"""
-	var m := ShaderMaterial.new()
-	m.shader = sh
-	m.set_shader_parameter("atlas", load("res://assets/trees/forest.png"))
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for ax in [Vector3(1, 0, 0), Vector3(0, 0, 1)]:
-		var a: Vector3 = -ax * 0.5
-		var b: Vector3 = ax * 0.5
-		for v in [[a, Vector2(0, 1)], [b + Vector3.UP, Vector2(1, 0)], [b, Vector2(1, 1)], [a, Vector2(0, 1)], [a + Vector3.UP, Vector2(0, 0)], [b + Vector3.UP, Vector2(1, 0)]]:
-			st.set_uv(v[1])
-			st.set_normal(Vector3.UP)
-			st.add_vertex(v[0])
-	var mesh := st.commit()
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = mesh
-	mm.instance_count = _tree_xf.size()
+	var v := PackedInt32Array()
 	for i in _tree_xf.size():
-		var v := 3 if rng.randf() < 0.6 else rng.randi() % 3 # mostly broadleaf in town
-		var size := Vector3(6.8, 13.6, 6.8) if v == 3 else Vector3(9.5, 18.9, 9.5)
-		var t := _tree_xf[i]
-		mm.set_instance_transform(i, Transform3D(t.basis.scaled(size * 0.8), t.origin))
-		mm.set_instance_custom_data(i, Color(v, 0, 0, 0))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = m
-	add_child(mmi)
+		v.append(3 if rng.randf() < (0.1 if style == "ski" else 0.6) else rng.randi() % 3) # mostly broadleaf in town
+	Trees.build(self, _tree_xf, v)
