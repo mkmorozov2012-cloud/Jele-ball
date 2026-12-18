@@ -39,7 +39,9 @@ export class Pedestrians {
   }
 
   _spawnOnBlock(focus, minD = 45) {
-    const bx = Math.floor(this.rng() * GRID), bz = Math.floor(this.rng() * GRID);
+    const near = (v) => Math.floor((v - lineAt(0)) / (lineAt(1) - lineAt(0))) + Math.floor(this.rng() * 5) - 2; // blocks around the focus
+    const bx = near(focus.x), bz = near(focus.z);
+    if (bx < 0 || bz < 0 || bx >= GRID || bz >= GRID) return;
     if (districtOf(bx, bz) === 'park' && this.rng() < 0.5) return;
     const x0 = lineAt(bx) + INSET, x1 = lineAt(bx + 1) - INSET, z0 = lineAt(bz) + INSET, z1 = lineAt(bz + 1) - INSET;
     const per = 2 * (x1 - x0) + 2 * (z1 - z0), s = this.rng() * per;
@@ -94,10 +96,14 @@ export class Pedestrians {
         if (sp > 6 && (c === playerCar || !c.ai)) threat = c;
       }
       if (ped.state === 'down') continue;
-      if (threat && ped.state === 'walk') { ped.state = 'panic'; ped.timer = 5; }
+      if (threat && (ped.state === 'walk' || ped.state === 'pause')) { ped.state = 'panic'; ped.timer = 5; }
+      else if (ped.state === 'walk' && this.rng() < dt * 0.025) { ped.state = 'pause'; ped.timer = this.rng.range(3, 9); } // stops to look around / phone
 
       let speed;
-      if (ped.state === 'free') {
+      if (ped.state === 'pause') {
+        speed = 0;
+        if ((ped.timer -= dt) < 0) ped.state = 'walk';
+      } else if (ped.state === 'free') {
         speed = 5.5;
         ped.x += Math.sin(ped.h) * speed * dt; ped.z += Math.cos(ped.h) * speed * dt;
         const p = { x: ped.x, z: ped.z };
@@ -121,8 +127,8 @@ export class Pedestrians {
       const r = ped.r;
       r.root.position.set(ped.x, ped.y, ped.z);
       r.root.rotation.y = ped.h;
-      const a = speed > 3 ? r.play('Run') : r.play('Walk');
-      a.timeScale = speed > 3 ? speed / 4.2 : speed / 1.4;
+      const a = speed > 3 ? r.play('Run') : speed > 0 ? r.play('Walk') : r.play('Idle', 0.4);
+      a.timeScale = speed > 3 ? speed / 4.2 : speed > 0 ? speed / 1.4 : 1;
       r.mixer.update(dist < 60 ? dt : dt * 1); // keep in sync; cheap enough for ~20 rigs
     }
   }
