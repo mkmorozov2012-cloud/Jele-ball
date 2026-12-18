@@ -21,7 +21,7 @@ func _ready() -> void:
 	city.build()
 	sky.city = city
 	add_child(player)
-	player.global_position = Vector3(City.line_at(5) + 11.0, City.CURB + 0.1, City.line_at(5) + 30.0)
+	player.global_position = Vector3(City.line_at(City.GRID / 2) + 11.0, City.CURB + 0.1, City.line_at(City.GRID / 2) + 30.0)
 	add_child(rig)
 	rig.target = player
 	rig.global_position = player.global_position
@@ -32,6 +32,8 @@ func _ready() -> void:
 	if _args.has("amb"):
 		sky.env.ambient_light_energy = float(_args.amb)
 		sky.amb_override = float(_args.amb)
+	if _args.has("nossr"):
+		sky.env.ssr_enabled = false
 	if _args.has("nosdfgi"):
 		sky.env.sdfgi_enabled = false
 	if _args.has("time"):
@@ -58,7 +60,10 @@ func _spawn_cars() -> void:
 	rng.seed = 5
 	# a sports car next to the spawn point, then kerbside / lot cars around the city
 	var spots: Array = [[player.global_position + Vector3(-6.5, -City.CURB, 4), PI]]
-	spots.append_array(city.car_spots)
+	var rest := city.car_spots.duplicate()
+	var p0 := player.global_position
+	rest.sort_custom(func(a, b): return a[0].distance_squared_to(p0) < b[0].distance_squared_to(p0))
+	spots.append_array(rest)
 	for s in spots.slice(0, 60):
 		var c := Car.new()
 		var t: String = "komet" if cars.is_empty() else types[rng.randi() % types.size()]

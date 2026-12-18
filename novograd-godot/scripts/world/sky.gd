@@ -120,7 +120,10 @@ func _lamp_pool(night: float) -> void:
 		return
 	_pool_t = 0.5
 	var c := cam.global_position
-	var pts := city.lamp_points.duplicate()
+	var pts: Array[Vector3] = []
+	for q in city.lamp_points:
+		if absf(q.x - c.x) < 140.0 and absf(q.z - c.z) < 140.0:
+			pts.append(q)
 	pts.sort_custom(func(a, b): return a.distance_squared_to(c) < b.distance_squared_to(c))
-	for i in _pool.size():
+	for i in mini(_pool.size(), pts.size()):
 		_pool[i].global_position = pts[i] - Vector3(0, 0.15, 0)

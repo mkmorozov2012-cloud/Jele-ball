@@ -1,17 +1,21 @@
 class_name City
 extends Node3D
-## Procedural city: a 10x10 grid of blocks (90 m apart, 16 m roads) with raised sidewalks, districts,
-## buildings with window facades, street lights and kerbside parking spots. Same layout as the web version.
+## Procedural city: a 22x22 grid of blocks (90 m apart, 16 m roads, ~2 km across) with raised sidewalks,
+## districts, buildings with window facades, street lights and kerbside parking spots.
 
 const BLOCK := 90.0
 const ROAD := 16.0
-const GRID := 10
+const GRID := 22
 const HALF := BLOCK * GRID / 2.0
 const CURB := 0.15
 const SIDEWALK := 4.0
-const SPECIAL := {"2,2": "park", "7,7": "park", "5,1": "park", "4,7": "parking", "6,2": "parking", "3,4": "plaza"}
+const RING := 1250.0  # ring highway around the city
+const SPECIAL := {"10,11": "plaza", "6,6": "park", "15,15": "park", "11,3": "park", "4,12": "park", "17,7": "park",
+	"8,18": "park", "19,13": "park", "2,4": "park", "9,15": "parking", "14,7": "parking", "5,9": "parking", "16,17": "parking"}
+const CLUBS := ["ПУЛЬС", "НЕОН", "ОРБИТА", "ПОЛНОЧЬ", "ВОЛНА", "КОБАЛЬТ", "ЭХО", "МАГНИТ", "ФОКУС", "РИТМ", "ЗЕНИТ", "ЛУНА"]
+const NEON := [Color(1.0, 0.15, 0.6), Color(0.1, 0.8, 1.0), Color(0.7, 0.25, 1.0), Color(1.0, 0.45, 0.1), Color(0.2, 1.0, 0.45)]
 const DISTRICT_NAMES := {"downtown": "Деловой центр", "residential": "Старый город", "rich": "Серебряные холмы",
-	"industrial": "Промзона", "park": "Парк", "parking": "Парковка", "plaza": "Площадь", "outskirts": "Пригород"}
+	"industrial": "Промзона", "park": "Парк", "parking": "Парковка", "plaza": "Площадь", "nightlife": "Неоновый квартал", "suburbs": "Пригород", "outskirts": "Окраина"}
 
 var rng := RandomNumberGenerator.new()
 var mats := {}
@@ -28,13 +32,18 @@ static func district_of(bx: int, bz: int) -> String:
 	var key := "%d,%d" % [bx, bz]
 	if SPECIAL.has(key):
 		return SPECIAL[key]
-	var d: float = max(abs(bx - 4.5), abs(bz - 4.5))
-	if d <= 1.5:
+	var c := (GRID - 1) / 2.0
+	var d: float = max(abs(bx - c), abs(bz - c))
+	if d <= 2.5:
 		return "downtown"
-	if bz <= 2 and bx >= 6:
+	if bx >= 14 and bx <= 16 and bz >= 9 and bz <= 12:
+		return "nightlife"
+	if bz <= 6 and bx >= 14:
 		return "rich"
-	if bz >= 7 and bx <= 3:
+	if bz >= 15 and bx <= 6:
 		return "industrial"
+	if d >= 7.5:
+		return "suburbs"
 	return "residential"
 
 func district_at(p: Vector3) -> String:
@@ -49,11 +58,9 @@ func build() -> void:
 	rng.seed = 77
 	_materials()
 	_ground()
-	var body := StaticBody3D.new()
-	add_child(body)
 	for bx in GRID:
 		for bz in GRID:
-			_block(bx, bz, body)
+			_block(bx, bz)
 	_street_lights()
 	_trees()
 
@@ -98,7 +105,9 @@ func _materials() -> void:
 	mats.plaza = _pbr("concrete_pavement", 3.0, Color(1.0, 0.97, 0.92))
 	mats.curb = _pbr("concrete_floor_02", 2.0)
 	mats.roof = _pbr("concrete_floor_02", 4.0, Color(0.6, 0.6, 0.6))
-	mats.lawn = _pbr("leafy_grass", 3.0)
+	mats.lawn = _pbr("leafy_grass", 3.0, Color(0.72, 0.92, 0.6))
+	mats.tiles = _pbr("clay_roof_tiles_02", 3.0)
+	mats.slate = _pbr("grey_roof_tiles_02", 3.0)
 	mats.lot = _pbr("asphalt_05", 4.0)
 	mats.lot.albedo_texture = _tex("asphalt")
 	mats.trim = _pbr("concrete_floor_02", 2.0, Color(0.85, 0.84, 0.8))
@@ -110,6 +119,8 @@ func _materials() -> void:
 	mats.stucco = _facade("white_stucco", Vector2(3.4, 3.2), Vector2(1.5, 1.8), Color(0.08, 0.1, 0.12), Color(0.95, 0.9, 0.82), 3.0, 3.8)
 	mats.beige = _facade("beige_wall_001", Vector2(3.2, 3.2), Vector2(1.4, 1.8), Color(0.08, 0.09, 0.1), Color.WHITE, 3.0, 3.8)
 	mats.villa = _facade("white_stucco", Vector2(4.5, 3.3), Vector2(2.6, 2.2), Color(0.1, 0.13, 0.16), Color.WHITE, 3.0, 0.0, 0.5)
+	mats.house_s = _facade("white_stucco", Vector2(3.6, 3.0), Vector2(1.3, 1.5), Color(0.08, 0.1, 0.12), Color(0.95, 0.88, 0.78), 3.0, 0.0, 0.9)
+	mats.house_b = _facade("brick_wall_001", Vector2(3.6, 3.0), Vector2(1.3, 1.5), Color(0.08, 0.09, 0.1), Color.WHITE, 2.5, 0.0, 0.9)
 	mats.metal = _facade("box_profile_metal_sheet", Vector2(9.0, 6.0), Vector2(4.0, 1.0), Color(0.15, 0.17, 0.18), Color(0.85, 0.88, 0.9), 3.0, 0.0, 4.2)
 
 func _ground() -> void:
@@ -121,9 +132,11 @@ func _ground() -> void:
 	gm.set_shader_parameter("grass_albedo", _tex("leafy_grass_diff"))
 	gm.set_shader_parameter("grass_normal", _tex("leafy_grass_nor_gl"))
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(4000, 4000)
-	pm.subdivide_width = 80
-	pm.subdivide_depth = 80
+	gm.set_shader_parameter("half_city", HALF)
+	gm.set_shader_parameter("ring", RING)
+	pm.size = Vector2(8000, 8000)
+	pm.subdivide_width = 160
+	pm.subdivide_depth = 160
 	var mi := MeshInstance3D.new()
 	mi.mesh = pm
 	mi.material_override = gm
@@ -143,9 +156,14 @@ func _box_col(body: StaticBody3D, x0: float, x1: float, y0: float, y1: float, z0
 	cs.position = Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
 	body.add_child(cs)
 
-func _building(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: float, z1: float, h: float, mat: String, cornice := true) -> void:
+func _building(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: float, z1: float, h: float, mat: String, cornice := true, roof := "") -> void:
+	_maxh = maxf(_maxh, h)
 	var col := Color(rng.randf(), rng.randf_range(0.12, 0.35), rng.randf())
 	B.walls(mat, x0, x1, CURB, CURB + h, z0, z1, col)
+	if roof != "":
+		_gable(B, roof, mat, x0, x1, z0, z1, CURB + h, minf(x1 - x0, z1 - z0) * 0.32, col)
+		_box_col(body, x0, x1, 0, CURB + h, z0, z1)
+		return
 	B.top("roof", x0, x1, CURB + h, z0, z1)
 	if cornice:
 		B.box("trim", x0 - 0.25, x1 + 0.25, CURB + h - 0.25, CURB + h + 0.55, z0 - 0.25, z1 + 0.25)
@@ -157,7 +175,41 @@ func _building(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: flo
 			B.box("trim", ax, ax + 1.4, CURB + h, CURB + h + 1.0, az, az + 1.0)
 	_box_col(body, x0, x1, 0, CURB + h, z0, z1)
 
-func _block(bx: int, bz: int, body: StaticBody3D) -> void:
+var _maxh := 0.0
+# Gable roof with the ridge along the longer side, 0.5 m eaves; the gable ends use the wall material.
+func _gable(B: MeshBuilder, k: String, wall: String, x0: float, x1: float, z0: float, z1: float, y: float, rh: float, col: Color) -> void:
+	if z1 - z0 > x1 - x0: # ridge along z: build in swapped axes
+		var sw := func(v: Vector3) -> Vector3: return Vector3(v.z, v.y, v.x)
+		_gable_q(B, k, wall, z0, z1, x0, x1, y, rh, col, sw)
+	else:
+		_gable_q(B, k, wall, x0, x1, z0, z1, y, rh, col, func(v: Vector3) -> Vector3: return v)
+
+func _gable_q(B: MeshBuilder, k: String, wall: String, x0: float, x1: float, z0: float, z1: float, y: float, rh: float, col: Color, f: Callable) -> void:
+	var zc := (z0 + z1) / 2
+	var hd := zc - z0
+	var o := 0.5
+	var sl := Vector2(hd + o, rh * (hd + o) / hd).length()
+	var ye := y - rh * o / hd
+	var swapped: bool = f.call(Vector3(1, 0, 0)).z == 1.0
+	var n0: Vector3 = f.call(Vector3(0, hd, -rh).normalized())
+	var n1: Vector3 = f.call(Vector3(0, hd, rh).normalized())
+	var A := func(v: Vector3) -> Vector3: return f.call(v)
+	# swapping axes mirrors the winding, so swap the corner order too
+	if not swapped:
+		B.quad(k, A.call(Vector3(x1 + o, ye, z0 - o)), A.call(Vector3(x0 - o, ye, z0 - o)), A.call(Vector3(x0 - o, y + rh, zc)), A.call(Vector3(x1 + o, y + rh, zc)), n0, Vector2(0, 0), Vector2(x1 - x0 + 2 * o, 0), Vector2(x1 - x0 + 2 * o, sl), Vector2(0, sl))
+		B.quad(k, A.call(Vector3(x0 - o, ye, z1 + o)), A.call(Vector3(x1 + o, ye, z1 + o)), A.call(Vector3(x1 + o, y + rh, zc)), A.call(Vector3(x0 - o, y + rh, zc)), n1, Vector2(0, 0), Vector2(x1 - x0 + 2 * o, 0), Vector2(x1 - x0 + 2 * o, sl), Vector2(0, sl))
+		B.quad(wall, Vector3(x0, y, z0), Vector3(x0, y, z1), Vector3(x0, y + rh, zc), Vector3(x0, y + rh, zc), Vector3.LEFT, Vector2(z0, y), Vector2(z1, y), Vector2(zc, y + rh), Vector2(zc, y + rh), col)
+		B.quad(wall, Vector3(x1, y, z1), Vector3(x1, y, z0), Vector3(x1, y + rh, zc), Vector3(x1, y + rh, zc), Vector3.RIGHT, Vector2(z1, y), Vector2(z0, y), Vector2(zc, y + rh), Vector2(zc, y + rh), col)
+	else:
+		B.quad(k, A.call(Vector3(x0 - o, ye, z0 - o)), A.call(Vector3(x1 + o, ye, z0 - o)), A.call(Vector3(x1 + o, y + rh, zc)), A.call(Vector3(x0 - o, y + rh, zc)), n0, Vector2(0, 0), Vector2(x1 - x0 + 2 * o, 0), Vector2(x1 - x0 + 2 * o, sl), Vector2(0, sl))
+		B.quad(k, A.call(Vector3(x1 + o, ye, z1 + o)), A.call(Vector3(x0 - o, ye, z1 + o)), A.call(Vector3(x0 - o, y + rh, zc)), A.call(Vector3(x1 + o, y + rh, zc)), n1, Vector2(0, 0), Vector2(x1 - x0 + 2 * o, 0), Vector2(x1 - x0 + 2 * o, sl), Vector2(0, sl))
+		B.quad(wall, A.call(Vector3(x0, y, z1)), A.call(Vector3(x0, y, z0)), A.call(Vector3(x0, y + rh, zc)), A.call(Vector3(x0, y + rh, zc)), A.call(Vector3.LEFT), Vector2(z1, y), Vector2(z0, y), Vector2(zc, y + rh), Vector2(zc, y + rh), col)
+		B.quad(wall, A.call(Vector3(x1, y, z0)), A.call(Vector3(x1, y, z1)), A.call(Vector3(x1, y + rh, zc)), A.call(Vector3(x1, y + rh, zc)), A.call(Vector3.RIGHT), Vector2(z0, y), Vector2(z1, y), Vector2(zc, y + rh), Vector2(zc, y + rh), col)
+
+func _block(bx: int, bz: int) -> void:
+	_maxh = 0.0
+	var body := StaticBody3D.new()
+	add_child(body)
 	var x0 := line_at(bx) + ROAD / 2
 	var x1 := line_at(bx + 1) - ROAD / 2
 	var z0 := line_at(bz) + ROAD / 2
@@ -176,7 +228,7 @@ func _block(bx: int, bz: int, body: StaticBody3D) -> void:
 	match kind:
 		"downtown":
 			B.top("plaza", ix0, ix1, CURB + 0.004, iz0, iz1)
-			var centre: float = 1.5 - max(abs(bx - 4.5), abs(bz - 4.5))
+			var centre: float = (2.5 - max(abs(bx - 10.5), abs(bz - 10.5))) * 0.6
 			var subs := [[ix0, ix1, iz0, iz1]]
 			if rng.randf() < 0.65:
 				var mx := (ix0 + ix1) / 2
@@ -217,7 +269,7 @@ func _block(bx: int, bz: int, body: StaticBody3D) -> void:
 				var d := rng.randf_range(11, 16)
 				var cx := qx + (ix1 - ix0) / 4
 				var cz := qz + (iz1 - iz0) / 4
-				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, rng.randf_range(6.5, 10), "villa")
+				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, rng.randf_range(6.5, 10), "villa", false, "slate" if k % 2 else "tiles")
 				_tree_xf.append(_tree_at(cx + w / 2 + 4, cz))
 				_tree_xf.append(_tree_at(cx - w / 2 - 4, cz + 3))
 		"industrial":
@@ -236,9 +288,41 @@ func _block(bx: int, bz: int, body: StaticBody3D) -> void:
 			B.top("plaza", ix0, ix1, CURB + 0.004, iz0, iz1)
 			for i in 12:
 				_tree_xf.append(_tree_at(ix0 + 6 + (i % 4) * (ix1 - ix0 - 12) / 3.0, iz0 + 6 + (i / 4) * (iz1 - iz0 - 12) / 2.0))
+		"suburbs":
+			# two rows of small houses with gardens
+			B.top("lawn", ix0, ix1, CURB + 0.004, iz0, iz1)
+			for k in 6:
+				var cw := (ix1 - ix0) / 3.0
+				var cx := ix0 + cw * (k % 3 + 0.5)
+				var cz := iz0 + 12.0 if k < 3 else iz1 - 12.0
+				var w := rng.randf_range(10, 15)
+				var d := rng.randf_range(8, 11)
+				var mat: String = ["villa", "house_s", "house_b"][rng.randi() % 3]
+				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, rng.randf_range(5.5, 7.0), mat, false, "tiles" if rng.randf() < 0.6 else "slate")
+				if rng.randf() < 0.7:
+					_tree_xf.append(_tree_at(cx + rng.randf_range(-cw / 2 + 3, cw / 2 - 3), (iz0 + iz1) / 2 + rng.randf_range(-6, 6)))
+		"nightlife":
+			# perimeter of dark, low buildings; the street-facing ground floors are clubs with neon signs
+			var dep := 14.0
+			for side in 4:
+				var h := rng.randf_range(9, 18)
+				var mat: String = ["brick", "glass2", "metal"][rng.randi() % 3]
+				match side:
+					0: _building(B, body, ix0, ix1, iz0, iz0 + dep, h, mat)
+					1: _building(B, body, ix0, ix1, iz1 - dep, iz1, h, mat)
+					2: _building(B, body, ix0, ix0 + dep, iz0 + dep + 0.5, iz1 - dep - 0.5, h, mat)
+					3: _building(B, body, ix1 - dep, ix1, iz0 + dep + 0.5, iz1 - dep - 0.5, h, mat)
+			B.top("lot", ix0 + dep + 0.5, ix1 - dep - 0.5, CURB + 0.004, iz0 + dep + 0.5, iz1 - dep - 0.5)
+			_club(Vector3((ix0 + ix1) / 2, 0, iz0), PI)
+			_club(Vector3((ix0 + ix1) / 2, 0, iz1), 0.0)
 	var grp := Node3D.new()
 	add_child(grp)
 	B.commit(grp, mats)
+	# only skyline-sized blocks stay visible far away
+	for mi in grp.get_children():
+		mi.visibility_range_end = 650.0 + _maxh * 18.0
+		mi.visibility_range_end_margin = 60.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	# street lights along the kerbs; kerbside parking on the outer lane (right-hand traffic)
 	for t in [0.22, 0.72]:
 		_light(x0 + 0.6, z0 + (z1 - z0) * t, -PI / 2)
@@ -249,6 +333,61 @@ func _block(bx: int, bz: int, body: StaticBody3D) -> void:
 		car_spots.append([Vector3(x0 - 2.3, 0, (z0 + z1) / 2 + rng.randf_range(-20, 20)), PI])
 	if rng.randf() < 0.5:
 		car_spots.append([Vector3(x1 + 2.3, 0, (z0 + z1) / 2 + rng.randf_range(-20, 20)), 0.0])
+
+# Club front: neon name sign, neon strip, dark entrance and a coloured light (exterior only).
+var _club_i := 0
+func _club(at: Vector3, rot: float) -> void:
+	var col: Color = NEON[_club_i % NEON.size()]
+	var root := Node3D.new()
+	root.position = at
+	root.rotation.y = rot   # rot 0: facade faces +z
+	add_child(root)
+	var sign := Label3D.new()
+	sign.text = CLUBS[_club_i % CLUBS.size()]
+	_club_i += 1
+	sign.font_size = 160
+	sign.pixel_size = 0.012
+	sign.outline_size = 24
+	sign.modulate = Color(1.0, 1.0, 1.0) + col * 2.0
+	sign.outline_modulate = col * 3.0
+	sign.shaded = false
+	sign.double_sided = false
+	sign.position = Vector3(0, CURB + 5.2, 0.25)
+	sign.visibility_range_end = 500.0
+	root.add_child(sign)
+	var neon := StandardMaterial3D.new()
+	neon.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	neon.albedo_color = col * 4.0
+	for y in [CURB + 3.6, CURB + 7.0]:
+		var bar := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(22, 0.12, 0.12)
+		bar.mesh = bm
+		bar.material_override = neon
+		bar.position = Vector3(0, y, 0.12)
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bar.visibility_range_end = 500.0
+		root.add_child(bar)
+	var door := MeshInstance3D.new()
+	var dm := BoxMesh.new()
+	dm.size = Vector3(3.0, 3.0, 0.1)
+	door.mesh = dm
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = Color(0.02, 0.02, 0.025)
+	dmat.roughness = 0.2
+	dmat.metallic = 0.5
+	door.material_override = dmat
+	door.position = Vector3(0, CURB + 1.5, 0.05)
+	root.add_child(door)
+	var lt := OmniLight3D.new()
+	lt.light_color = col
+	lt.light_energy = 3.0
+	lt.omni_range = 14.0
+	lt.position = Vector3(0, CURB + 4.0, 2.5)
+	lt.distance_fade_enabled = true
+	lt.distance_fade_begin = 200.0
+	lt.distance_fade_length = 50.0
+	root.add_child(lt)
 
 func _tree_at(x: float, z: float) -> Transform3D:
 	var s := rng.randf_range(0.8, 1.25)

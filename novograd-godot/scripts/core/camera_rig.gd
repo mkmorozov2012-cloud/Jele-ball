@@ -16,7 +16,7 @@ func _ready() -> void:
 	add_child(arm)
 	arm.add_child(cam)
 	cam.fov = 62
-	cam.far = 4000
+	cam.far = 5000
 	cam.current = true
 
 func _unhandled_input(e: InputEvent) -> void:
