@@ -93,15 +93,16 @@ export class Traffic {
         }
       }
       // nearest obstacle ahead in our lane: cars and the player on foot
-      const consider = (x, z, len) => {
+      const consider = (x, z, len, lat = 1.9) => {
         const rx = x - car.pos.x, rz = z - car.pos.z;
         const along = rx * fx + rz * fz;
         if (along <= 0 || along > 30) return;
-        if (Math.abs(rx * fz - rz * fx) > 1.9) return;
+        if (Math.abs(rx * fz - rz * fx) > lat) return;
         gap = Math.min(gap, along - len);
       };
       for (const o of this.cars) if (o !== car && Math.abs(o.pos.x - car.pos.x) < 32 && Math.abs(o.pos.z - car.pos.z) < 32) consider(o.pos.x, o.pos.z, (o.spec.L + car.spec.L) / 2 + 1.5);
       if (!player.vehicle) consider(player.pos.x, player.pos.z, car.spec.L / 2 + 1.5);
+      for (const q of this.crossing || []) if (Math.abs(q.x - car.pos.x) < 32 && Math.abs(q.z - car.pos.z) < 32) consider(q.x, q.z, car.spec.L / 2 + 2, ai.phase === 'turn' ? 4 : 2.6); // turning cars yield wider
       if (gap < Infinity) vDes = Math.min(vDes, Math.sqrt(Math.max(0, 2 * 6 * (gap - 1))));
       const prev = ai.speed;
       ai.speed += Math.max(-9 * dt, Math.min(3 * dt, vDes - ai.speed));

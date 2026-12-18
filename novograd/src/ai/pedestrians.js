@@ -46,7 +46,7 @@ export class Pedestrians {
     if (districtOf(bx, bz) === 'park' && this.rng() < 0.5) return;
     const x0 = lineAt(bx) + INSET, x1 = lineAt(bx + 1) - INSET, z0 = lineAt(bz) + INSET, z1 = lineAt(bz + 1) - INSET;
     const per = 2 * (x1 - x0) + 2 * (z1 - z0), s = this.rng() * per;
-    const loop = { x0, x1, z0, z1, per, dir: this.rng() < 0.5 ? 1 : -1 };
+    const loop = { x0, x1, z0, z1, per, bx, bz, dir: this.rng() < 0.5 ? 1 : -1 };
     const p = loopPos(loop, s);
     const d = Math.hypot(p.x - focus.x, p.z - focus.z);
     if (d < minD || d > 95) return;
@@ -115,6 +115,19 @@ export class Pedestrians {
 
       let speed;
       if (ped.state === 'sit') speed = -1;
+      else if (ped.state === 'wait') { // at the kerb until the walk phase
+        speed = 0;
+        const c = ped.cross, g0 = c.axis === 'x' ? 0 : 16, ph = this.lights.phase(c.i, c.j);
+        if (ph >= g0 && ph < g0 + 3) ped.state = 'cross';
+        else if ((ped.timer -= dt) < 0) ped.state = 'walk';
+      } else if (ped.state === 'cross') {
+        speed = 2.0;
+        const c = ped.cross, dx = c.tx - ped.x, dz = c.tz - ped.z, L = Math.hypot(dx, dz);
+        ped.h = Math.atan2(dx, dz);
+        if (L < speed * dt + 0.05) { // reached the far kerb: continue around the new block
+          ped.x = c.tx; ped.z = c.tz; ped.loop = c.loop; ped.s = c.s; ped.state = 'walk'; ped.cross = null; ped.cool = 20;
+        } else { ped.x += dx / L * speed * dt; ped.z += dz / L * speed * dt; }
+      }
       else if (ped.state === 'pause') {
         speed = 0;
         if ((ped.timer -= dt) < 0) ped.state = 'walk';
@@ -132,6 +145,8 @@ export class Pedestrians {
         }
         speed = ped.state === 'panic' ? 5.2 : ped.walk;
         ped.s = (ped.s + ped.loop.dir * speed * dt + ped.loop.per) % ped.loop.per;
+        ped.cool = (ped.cool || 0) - dt;
+        if (ped.state === 'walk' && ped.cool < 0 && this.lights) this._maybeCross(ped, speed * dt);
         const p = loopPos(ped.loop, ped.s), q = loopPos(ped.loop, ped.s + ped.loop.dir * 0.6);
         ped.x = p.x; ped.z = p.z;
         const th = Math.atan2(q.x - p.x, q.z - p.z);
@@ -147,6 +162,30 @@ export class Pedestrians {
       if (speed < 0) speed = 0;
       r.mixer.update(dist < 60 ? dt : dt * 1); // keep in sync; cheap enough for ~20 rigs
     }
+  }
+
+  // At a block corner: sometimes wait for the signal and cross to the next block over the zebra.
+  _maybeCross(ped, step) {
+    const L = ped.loop, w = L.x1 - L.x0, d = L.z1 - L.z0;
+    const corners = [[0, 0, 0], [w, 1, 0], [w + d, 1, 1], [2 * w + d, 0, 1]];
+    const c = corners.find(([cs]) => Math.abs(ped.s - cs) <= step + 0.01);
+    if (!c) return;
+    ped.cool = 4;
+    if (this.rng() > 0.45) return;
+    const [, xs, zs] = c, alongX = this.rng() < 0.5;
+    const dx = alongX ? (xs ? 1 : -1) : 0, dz = alongX ? 0 : (zs ? 1 : -1);
+    const nbx = L.bx + dx, nbz = L.bz + dz;
+    if (nbx < 0 || nbz < 0 || nbx >= GRID || nbz >= GRID) return;
+    const x0 = lineAt(nbx) + INSET, x1 = lineAt(nbx + 1) - INSET, z0 = lineAt(nbz) + INSET, z1 = lineAt(nbz + 1) - INSET;
+    const loop = { x0, x1, z0, z1, per: L.per, bx: nbx, bz: nbz, dir: L.dir };
+    const nxs = dx ? 1 - xs : xs, nzs = dz ? 1 - zs : zs; // corner reached on the new block
+    const s = [[0, 2 * w + d], [w, w + d]][nxs][nzs];
+    const p = loopPos(L, c[0]);
+    ped.x = p.x; ped.z = p.z;
+    // crossing along x crosses the road that carries z traffic: walk while x has green
+    ped.cross = { i: L.bx + xs, j: L.bz + zs, axis: dx ? 'x' : 'z', tx: dx ? (dx > 0 ? x0 : x1) : p.x, tz: dz ? (dz > 0 ? z0 : z1) : p.z, loop, s };
+    ped.state = 'wait'; ped.timer = 40;
+    ped.h = Math.atan2(dx, dz);
   }
 
   _knock(ped, car) {

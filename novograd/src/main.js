@@ -89,7 +89,7 @@ const lights = new TrafficLights(scene, city.col);
 const traffic = new Traffic({ cars, lights, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar });
 const police = new Police({ cars, col: city.col, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar, hud });
 const peds = new Pedestrians(scene, rng, (ped) => police.crime('ped', 1, ped));
-peds.benches = city.props.bench;
+peds.benches = city.props.bench; peds.lights = lights;
 const shop = new ShopUI();
 const bigmap = new BigMap(document.getElementById('bigmap'), minimap, (p) => { state.waypoint = p; gps.timer = 0; });
 const gps = { timer: 0, line: null };
@@ -377,6 +377,7 @@ function updatePlaying(dt) {
     if (p) { const amt = pickups.collect(p); state.money += amt; hud.toast(`Найдено <b>$${amt}</b>`, 2); }
   }
 
+  traffic.crossing = peds.list.filter((q) => q.state === 'cross');
   traffic.update(dt, player.pos, player);
   const pv = player.vehicle;
   if (police.update(dt, player.pos, pv, pv ? Math.abs(pv.speed) : player.moveSpeed) === 'busted') return bust();
