@@ -137,7 +137,38 @@ func _facade(n: String, cell: Vector2, win: Vector2, glass: Color, tint := Color
 	m.set_shader_parameter("sill", sill)
 	return m
 
+func _hwall(n: String, metres: float, paint: float, gain := 1.0, swap := false) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://scripts/world/house_wall.gdshader")
+	m.set_shader_parameter("alb", _tex(n + "_diff"))
+	m.set_shader_parameter("nor", _tex(n + "_nor_gl"))
+	m.set_shader_parameter("orm", _tex(n + "_arm"))
+	m.set_shader_parameter("metres", metres)
+	m.set_shader_parameter("paint", paint)
+	m.set_shader_parameter("gain", gain)
+	m.set_shader_parameter("swap", swap)
+	return m
+
 func _materials() -> void:
+	# detailed houses (House)
+	mats.hw_siding = _hwall("white_planks_clean", 2.0, 1.0, 1.25, true)
+	mats.hw_plaster = _hwall("white_plaster_02", 2.5, 1.0, 1.6)
+	mats.hw_brick = _hwall("red_brick_03", 2.0, 0.0)
+	mats.hw_blue = _hwall("blue_painted_planks", 2.0, 0.0)
+	var hg := ShaderMaterial.new()
+	hg.shader = preload("res://scripts/world/house_glass.gdshader")
+	mats.hglass = hg
+	mats.frame = _pbr("concrete_floor_02", 1.0, Color(0.96, 0.96, 0.94))
+	mats.frame.roughness = 0.5
+	mats.found = _pbr("concrete_floor_02", 1.5, Color(0.55, 0.53, 0.5))
+	mats.slate2 = _pbr("roof_slates_02", 2.5)
+	mats.hmetal = _pbr("box_profile_metal_sheet", 0.5, Color(0.55, 0.57, 0.58))
+	mats.hmetal.metallic = 0.6
+	for k in ["shutter", "hdoor"]:
+		var vm := StandardMaterial3D.new()
+		vm.vertex_color_use_as_albedo = true
+		vm.roughness = 0.45
+		mats[k] = vm
 	mats.sidewalk = _pbr("concrete_pavement", 3.0, Color(0.92, 0.9, 0.86))
 	mats.plaza = _pbr("concrete_pavement", 3.0, Color(1.0, 0.97, 0.92))
 	mats.curb = _pbr("concrete_floor_02", 2.0)
@@ -296,21 +327,27 @@ func _building(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: flo
 			for c in [Vector2(x0 + 0.5, z0 + 0.5), Vector2(x1 - 0.5, z1 - 0.5)]:
 				B.box("redlight", c.x - 0.25, c.x + 0.25, roof_y + 1.1, roof_y + 1.5, c.y - 0.25, c.y + 0.25)
 
-## Porch, door, garage + driveway, front path, hedge with a gap, chimney, mailbox, optional back-yard pool.
+## Detailed House (see house.gd) with a collision box.
+func _house(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: float, z1: float, front_z: float, rich: bool) -> void:
+	var st := House.random_style(rng, style)
+	if rich:
+		st.storeys = 2
+		st.ww = rng.randf_range(1.6, 2.2)
+		st.wh = 1.7
+	House.build(B, x0, x1, z0, z1, front_z, st, rng)
+	_box_col(body, x0, x1, 0, CURB + House.PLINTH + st.storeys * House.STOREY, z0, z1)
+
+## Entrance steps, garage + driveway, front path, hedge with a gap, chimney, mailbox, optional back-yard pool.
 ## f = -1: the house faces -z (street at z = street_z), f = +1: faces +z.
 func _house_extras(B: MeshBuilder, body: StaticBody3D, cx: float, cz: float, w: float, d: float, h: float, f: float, street_z: float, plot_w: float, pool: bool) -> void:
 	var front := cz + f * d / 2
 	var y := CURB
 	var z_out := func(a: float, b: float) -> Array: return [minf(front + f * a, front + f * b), maxf(front + f * a, front + f * b)]
-	# porch: deck, two posts, a small roof
-	var pz: Array = z_out.call(0.0, 2.4)
-	B.box("trim", cx - 2.2, cx + 2.2, y, y + 0.35, pz[0], pz[1])
-	for px in [cx - 2.0, cx + 2.0]:
-		var qz: Array = z_out.call(2.1, 2.3)
-		B.box("trim", px - 0.1, px + 0.1, y + 0.35, y + 2.9, qz[0], qz[1])
-	B.box("trim", cx - 2.4, cx + 2.4, y + 2.9, y + 3.1, pz[0] - 0.1, pz[1] + 0.1)
-	var dz: Array = z_out.call(-0.02, 0.06)
-	B.box("door", cx - 0.5, cx + 0.5, y + 0.35, y + 2.45, dz[0], dz[1])
+	# entrance steps up to the door on the plinth
+	var s1: Array = z_out.call(0.0, 1.3)
+	var s2: Array = z_out.call(1.3, 1.65)
+	B.box("found", cx - 1.3, cx + 1.3, y - 0.1, y + House.PLINTH, s1[0], s1[1])
+	B.box("found", cx - 1.3, cx + 1.3, y - 0.1, y + House.PLINTH * 0.5, s2[0], s2[1])
 	# front path to the sidewalk
 	var path_z := [minf(front, street_z), maxf(front, street_z)]
 	B.top("plaza", cx - 0.7, cx + 0.7, y + 0.01, path_z[0], path_z[1])
@@ -344,9 +381,6 @@ func _house_extras(B: MeshBuilder, body: StaticBody3D, cx: float, cz: float, w: 
 	# mailbox by the path
 	B.box("trim", cx + 1.0, cx + 1.08, y, y + 1.0, hz[0], hz[0] + 0.08)
 	B.box("door", cx + 0.85, cx + 1.25, y + 1.0, y + 1.3, hz[0] - 0.1, hz[0] + 0.25)
-	# chimney through the roof
-	var chx := cx + rng.randf_range(-w * 0.3, w * 0.3)
-	B.box("house_b_trim", chx - 0.45, chx + 0.45, y + h - 1.0, y + h + minf(w, d) * 0.32 + 1.0, cz - 0.45 - f * d * 0.15, cz + 0.45 - f * d * 0.15)
 	# back-yard pool with a stone edge
 	if pool:
 		var bz := cz - f * (d / 2 + 6.0)
@@ -461,7 +495,7 @@ func _block(bx: int, bz: int) -> void:
 				var cx := qx + (ix1 - ix0) / 4
 				var cz := qz + (iz1 - iz0) / 4
 				var vh := rng.randf_range(6.5, 10)
-				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, vh, "villa", false, "slate" if k % 2 else "tiles")
+				_house(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, iz0 if k < 2 else iz1, true)
 				_house_extras(B, body, cx, cz, w, d, vh, -1.0 if k < 2 else 1.0, iz0 if k < 2 else iz1, (ix1 - ix0) / 2.0, rng.randf() < 0.7)
 				_tree_xf.append(_tree_at(cx + w / 2 + 4, cz))
 				_tree_xf.append(_tree_at(cx - w / 2 - 4, cz + 3))
@@ -500,9 +534,8 @@ func _block(bx: int, bz: int) -> void:
 				var cz := iz0 + 12.0 if k < 3 else iz1 - 12.0
 				var w := rng.randf_range(9, 12)
 				var d := rng.randf_range(8, 11)
-				var mat: String = ["villa", "house_s", "house_b"][rng.randi() % 3]
-				var hh := rng.randf_range(5.5, 7.0)
-				_building(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, hh, mat, false, "slate" if style == "ski" or rng.randf() < 0.4 else "tiles")
+				var hh := 7.0
+				_house(B, body, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, iz0 if k < 3 else iz1, false)
 				_house_extras(B, body, cx, cz, w, d, hh, -1.0 if k < 3 else 1.0, iz0 if k < 3 else iz1, cw, rng.randf() < 0.25)
 				if rng.randf() < 0.7:
 					_tree_xf.append(_tree_at(cx + rng.randf_range(-cw / 2 + 3, cw / 2 - 3), (iz0 + iz1) / 2 + rng.randf_range(-6, 6)))
