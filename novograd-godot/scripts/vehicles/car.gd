@@ -1,0 +1,106 @@
+class_name Car
+extends VehicleBody3D
+## Drivable car built from the Blender GLB (nodes Body, Wheel_FL/FR/RL/RR; materials Paint, Glass, ...).
+
+const SPECS := {
+	"vesta": {"name": "Vesta Compact", "L": 3.9, "W": 1.72, "H": 1.48, "r": 0.31, "accel": 7.0, "vmax": 44.0, "mass": 1000.0, "steer": 0.62},
+	"orion": {"name": "Orion Sedan", "L": 4.7, "W": 1.82, "H": 1.45, "r": 0.33, "accel": 8.0, "vmax": 52.0, "mass": 1400.0, "steer": 0.56},
+	"taxi": {"name": "Taxi Novograd", "L": 4.7, "W": 1.82, "H": 1.45, "r": 0.33, "accel": 7.5, "vmax": 48.0, "mass": 1400.0, "steer": 0.56},
+	"strela": {"name": "Strela GT", "L": 4.4, "W": 1.88, "H": 1.3, "r": 0.33, "accel": 12.0, "vmax": 68.0, "mass": 1300.0, "steer": 0.5},
+	"bizon": {"name": "Bizon Muscle", "L": 4.9, "W": 1.92, "H": 1.32, "r": 0.35, "accel": 11.5, "vmax": 64.0, "mass": 1650.0, "steer": 0.52},
+	"taiga": {"name": "Taiga SUV", "L": 4.8, "W": 1.96, "H": 1.8, "r": 0.39, "accel": 7.5, "vmax": 50.0, "mass": 2100.0, "steer": 0.55},
+	"gruz": {"name": "Gruz Pickup", "L": 5.3, "W": 1.96, "H": 1.85, "r": 0.4, "accel": 7.0, "vmax": 46.0, "mass": 2200.0, "steer": 0.52},
+	"volna": {"name": "Volna Van", "L": 5.0, "W": 1.96, "H": 2.15, "r": 0.35, "accel": 5.5, "vmax": 40.0, "mass": 2400.0, "steer": 0.55},
+	"komet": {"name": "Komet Hyper", "L": 4.6, "W": 2.0, "H": 1.18, "r": 0.33, "accel": 16.0, "vmax": 85.0, "mass": 1350.0, "steer": 0.48},
+	"patrol": {"name": "Patrol NPD", "L": 4.8, "W": 1.86, "H": 1.47, "r": 0.34, "accel": 10.0, "vmax": 60.0, "mass": 1500.0, "steer": 0.55},
+}
+const COLORS := [Color("#1f2a36"), Color("#bdc3c7"), Color("#7b2d26"), Color("#f4f4f0"), Color("#2e4a62"), Color("#111111"), Color("#c0392b"), Color("#27ae60"), Color("#d35400")]
+
+var type := "orion"
+var spec: Dictionary
+var driven := false
+var _steer := 0.0
+
+func setup(t: String, paint: Color) -> void:
+	type = t
+	spec = SPECS[t]
+	mass = spec.mass
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0, spec.H * 0.32, 0.1)
+	var scn: Node3D = load("res://assets/cars/%s.glb" % t).instantiate()
+	add_child(scn)
+	for mi in scn.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		for s in m.mesh.get_surface_count():
+			var mat := m.mesh.surface_get_material(s)
+			if mat and mat.resource_name == "Paint" and t != "taxi" and t != "patrol":
+				var c := StandardMaterial3D.new()
+				c.albedo_color = paint
+				c.metallic = 0.5
+				c.roughness = 0.3
+				c.clearcoat_enabled = true
+				c.clearcoat = 1.0
+				c.clearcoat_roughness = 0.08
+				m.set_surface_override_material(s, c)
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(spec.W * 0.95, spec.H * 0.62, spec.L * 0.97)
+	cs.shape = box
+	cs.position = Vector3(0, spec.r + spec.H * 0.31 - 0.05, 0)
+	add_child(cs)
+	for wn in ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]:
+		var mesh: Node3D = scn.find_child(wn, true, false)
+		var w := VehicleWheel3D.new()
+		w.name = wn + "_W"
+		var p: Vector3 = mesh.position if mesh else Vector3(0.8, spec.r, 1.4)
+		w.position = p + Vector3(0, 0.16, 0)
+		w.wheel_radius = spec.r
+		w.wheel_rest_length = 0.18
+		w.suspension_travel = 0.22
+		w.suspension_stiffness = 45.0
+		w.suspension_max_force = spec.mass * 30.0
+		w.damping_compression = 2.0
+		w.damping_relaxation = 2.6
+		w.wheel_friction_slip = 2.6
+		w.wheel_roll_influence = 0.12
+		w.use_as_steering = wn.begins_with("Wheel_F")
+		w.use_as_traction = true
+		add_child(w)
+		if mesh:
+			mesh.owner = null
+			mesh.reparent(w, false)
+			mesh.position = Vector3.ZERO
+
+func _physics_process(dt: float) -> void:
+	var thr := 0.0
+	var brk := 0.0
+	var st := 0.0
+	var hand := false
+	if driven:
+		thr = Input.get_action_strength("forward") - Input.get_action_strength("back")
+		st = Input.get_action_strength("left") - Input.get_action_strength("right")
+		hand = Input.is_action_pressed("jump")
+	var fwd_speed := linear_velocity.dot(global_basis.z)
+	# reverse only once (nearly) stopped; otherwise "back" brakes
+	if thr < 0 and fwd_speed > 1.0:
+		brk = -thr * spec.mass * 0.012
+		thr = 0
+	elif thr > 0 and fwd_speed < -1.0:
+		brk = thr * spec.mass * 0.012
+		thr = 0
+	# per-wheel force (all four wheels drive), fading out towards top speed; reverse is slow
+	var vmax: float = spec.vmax * (0.25 if thr < 0 else 1.0)
+	engine_force = thr * spec.mass * spec.accel / 4.0 * clampf(1.0 - absf(fwd_speed) / vmax, 0.0, 1.0)
+	apply_central_force(-linear_velocity * linear_velocity.length() * 0.42) # air drag
+	var lim: float = spec.steer * (1.0 - 0.6 * clampf(absf(fwd_speed) / 40.0, 0, 1))
+	_steer = move_toward(_steer, st * lim, dt * 2.5)
+	steering = _steer
+	brake = brk + (spec.mass * 0.02 if hand else 0.0) + (0.0 if driven else spec.mass * 0.01)
+	for w in get_children():
+		if w is VehicleWheel3D and hand and w.name.begins_with("Wheel_R"):
+			w.wheel_friction_slip = 1.1
+		elif w is VehicleWheel3D:
+			w.wheel_friction_slip = 2.6
+
+func speed_kmh() -> float:
+	return linear_velocity.length() * 3.6
