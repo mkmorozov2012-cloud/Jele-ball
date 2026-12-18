@@ -35,6 +35,9 @@ func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
 	add_child(terrain)
 	terrain.build(self)
+	var grass := Grass.new()
+	grass.terrain = terrain
+	add_child(grass)
 	var t1 := Time.get_ticks_msec()
 	for t in towns:
 		add_child(t)
@@ -66,11 +69,12 @@ func _ready() -> void:
 	add_child(game)
 	_spawn_cars()
 	_spawn_aircraft()
-	if args.has("skyE"):
-		sky.sky_mat.energy_multiplier = float(args.skyE)
 	if args.has("amb"):
 		sky.env.ambient_light_energy = float(args.amb)
 		sky.amb_override = float(args.amb)
+	if args.has("noss"):
+		sky.env.ssao_enabled = false
+		sky.env.ssil_enabled = false
 	if args.has("nossr"):
 		sky.env.ssr_enabled = false
 	if args.has("nosdfgi"):

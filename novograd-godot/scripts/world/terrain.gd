@@ -38,6 +38,12 @@ var _ridge := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
 var tree_xf: Array[Transform3D] = []
 var tree_var := PackedInt32Array()
+## Baked height (r) and grass density (g) on the STEP grid, used by the grass shader.
+const HW := int((X1 - X0) / STEP) + 1
+const HH := int((Z1 - Z0) / STEP) + 1
+var hmap := Image.create_empty(HW, HH, false, Image.FORMAT_RGF)
+var hmap_tex: ImageTexture
+var _last_flat := 0.0
 
 func _init() -> void:
 	_hill.seed = 11
@@ -72,7 +78,8 @@ func height(x: float, z: float) -> float:
 	var edge := smoothstep(1900.0, 2350.0, absf(z)) * (1.0 if z < 0.0 or state_index(x) != 1 else 0.0)
 	edge = maxf(edge, smoothstep(5900.0, 6350.0, absf(x)))
 	var h := wA * hills + wB * mount + edge * (120.0 + hills * 2.0)
-	h = maxf(h, 0.0) * (1.0 - _flat_mask(x, z))
+	_last_flat = _flat_mask(x, z)
+	h = maxf(h, 0.0) * (1.0 - _last_flat)
 	# lake bowl
 	var ld := Vector2(x - lake.x, z - lake.z).length()
 	if ld < 420.0:
@@ -123,6 +130,7 @@ func build(mat_holder: Node) -> void:
 	for i in nx:
 		for j in nz:
 			_chunk(X0 + i * CHUNK, Z0 + j * CHUNK, mat)
+	hmap_tex = ImageTexture.create_from_image(hmap)
 	_water()
 	_scatter_trees()
 
@@ -132,7 +140,20 @@ func _chunk(cx0: float, cz0: float, mat: Material) -> void:
 	hs.resize((n + 2) * (n + 2))
 	for j in n + 2:
 		for i in n + 2:
-			hs[j * (n + 2) + i] = height(cx0 + (i - 1) * STEP, cz0 + (j - 1) * STEP)
+			var hx := cx0 + (i - 1) * STEP
+			var hz := cz0 + (j - 1) * STEP
+			var hv := height(hx, hz)
+			hs[j * (n + 2) + i] = hv
+			var gi := int((hx - X0) / STEP)
+			var gj := int((hz - Z0) / STEP)
+			if gi >= 0 and gj >= 0 and gi < HW and gj < HH:
+				# no grass on flat zones, the beach, the snowy east or under water
+				var g := (1.0 - smoothstep(0.02, 0.3, _last_flat)) * (1.0 - smoothstep(1700.0, 2100.0, hx))
+				if state_index(hx) == 1 and hz > 1040.0:
+					g = 0.0
+				if hv < 0.2:
+					g = 0.0
+				hmap.set_pixel(gi, gj, Color(hv, g, 0))
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var idx := PackedInt32Array()
@@ -241,4 +262,4 @@ func _scatter_trees() -> void:
 		var v := (rng.randi() % 3) if s == 2 or rng.randf() < 0.55 else 3
 		tree_xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), Vector3(x, h - 0.2, z)))
 		tree_var.append(v)
-	Trees.build(self, tree_xf, tree_var, 800.0)
+	Trees.build(self, tree_xf, tree_var, 800.0, true)

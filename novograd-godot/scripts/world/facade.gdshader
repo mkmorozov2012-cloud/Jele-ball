@@ -50,15 +50,55 @@ void fragment() {
 	vec3 w_alb = wall * (1.0 - grime);
 	// far away the window grid is smaller than a pixel: blend to its average instead of shimmering
 	vec2 fw = fwidth(m);
-	float far = smoothstep(0.12, 0.45, max(fw.x, fw.y) / min(sz.x, sz.y));
+	float far = smoothstep(0.04, 0.16, max(fw.x, fw.y) / min(sz.x, sz.y));
 	float cov = shop ? 0.8 : (window.x * window.y) / (cell.x * cell.y);
 	float gm = mix(inGlass ? 1.0 : 0.0, cov, far);
 	float fm = mix(inWin && !inGlass ? 1.0 : 0.0, 0.0, far);
-	ALBEDO = mix(mix(w_alb, frame_color, fm), g_alb, gm);
-	METALLIC = mix(mix(orm.b, 0.6, fm), 0.75, gm);
-	ROUGHNESS = mix(mix(orm.g, 0.45, fm), 0.04 + 0.05 * fract(h * 11.0), gm);
+	// ---- interior mapping: a fake room box behind every window, traced in wall space
+	vec3 up_v = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+	vec3 r = -VIEW;
+	vec3 rt = vec3(dot(r, TANGENT), dot(r, up_v), dot(r, NORMAL));
+	float rw = shop ? cell.x * 2.0 : cell.x * ceil(4.5 / cell.x);
+	float rh = shop ? ground_floor : cell.y;
+	float rd = shop ? 7.0 : 4.5;
+	vec2 rid = vec2(floor(m.x / rw), shop ? 0.0 : id.y);
+	vec3 rp = vec3(m.x - rid.x * rw, shop ? m.y : f.y, 0.0);
+	float tx = abs(rt.x) < 1e-5 ? 1e9 : max(((rt.x > 0.0 ? rw : 0.0) - rp.x) / rt.x, 0.0);
+	float ty = abs(rt.y) < 1e-5 ? 1e9 : max(((rt.y > 0.0 ? rh : 0.0) - rp.y) / rt.y, 0.0);
+	float tz = -rd / min(rt.z, -1e-4);
+	float t = min(min(tx, ty), tz);
+	vec3 hp = rp + rt * t;
+	float rh1 = hash(rid + seed.rg * 53.0);
+	vec3 wallp = mix(vec3(0.75, 0.7, 0.62), vec3(0.55, 0.62, 0.68), step(0.5, rh1)) * mix(0.7, 1.1, fract(rh1 * 9.0));
+	vec3 icol;
+	if (t == tz) {
+		icol = wallp * 0.8;
+		// a picture / shelf on the back wall
+		vec2 q = hp.xy - vec2(rw * 0.5, rh * 0.55);
+		icol = mix(icol, vec3(0.2 + 0.5 * fract(rh1 * 31.0), 0.25, 0.3), step(abs(q.x), rw * 0.18) * step(abs(q.y), 0.4) * step(0.4, fract(rh1 * 5.0)));
+	} else if (t == ty) {
+		icol = rt.y < 0.0 ? mix(vec3(0.28, 0.18, 0.1), vec3(0.35, 0.35, 0.38), step(0.6, fract(rh1 * 3.0))) : vec3(0.85);
+	} else {
+		icol = wallp;
+	}
+	float depthf = clamp(-hp.z / rd, 0.0, 1.0);
+	icol *= mix(1.0, 0.45, depthf);
+	// ceiling lamp glow at night in lit rooms
+	vec2 lc = hp.xz - vec2(rw * 0.5, -rd * 0.5);
+	float lamp = exp(-dot(lc, lc) * 0.6) * step(rh - 0.01, hp.y);
+	float lit_r = step(1.0 - seed.g, hr) * night;
+	float day_l = 1.0 - night;
+	vec3 interior = icol * (0.16 * day_l + lit_r * room * 1.4) + room * lamp * lit_r * 3.0;
+	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+	vec3 g_int = (blind > 0.5 ? vec3(0.55, 0.52, 0.48) * (0.35 * day_l + lit_r) : interior) * (1.0 - fres);
+	float blk = step(1.0 - seed.g, hash(floor(m / (cell * vec2(3.0, 1.0))) + seed.rg * 31.0));
+	g_int = mix(g_int, vec3(1.0, 0.82, 0.6) * blk * night * 0.35 + glass_tint * 0.3 * day_l, far);
+	ALBEDO = mix(mix(w_alb, frame_color, fm), glass_tint * 1.6, gm);
+	METALLIC = mix(mix(orm.b, 0.6, fm), 0.45, gm);
+	ROUGHNESS = mix(mix(orm.g, 0.45, fm), 0.03 + 0.04 * fract(h * 11.0), gm);
 	AO = mix(orm.r, 1.0, max(gm, fm));
 	NORMAL_MAP = mix(texture(wall_normal, tuv).rgb, vec3(0.5, 0.5, 1.0), max(gm, fm));
 	SPECULAR = mix(0.5, 0.7, gm);
-	EMISSION = g_em * gm;
+	EMISSION = g_int * gm;
 }

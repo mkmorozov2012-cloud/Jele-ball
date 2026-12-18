@@ -8,7 +8,7 @@ var time := 15.0
 var running := true
 var sun := DirectionalLight3D.new()
 var env := Environment.new()
-var sky_mat := PhysicalSkyMaterial.new()
+var sky_mat := ShaderMaterial.new()
 var cities: Array[City] = []
 var amb_override := -1.0
 
@@ -16,10 +16,7 @@ func _ready() -> void:
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
-	sky_mat.ground_color = Color(0.25, 0.24, 0.22)
-	sky_mat.turbidity = 6.0
-	sky_mat.mie_coefficient = 0.006
-	sky_mat.energy_multiplier = 3.0
+	sky_mat.shader = preload("res://scripts/world/sky.gdshader")
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -43,16 +40,16 @@ func _ready() -> void:
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_depth_begin = 250.0
-	env.fog_depth_end = 5000.0
+	env.fog_depth_end = 9000.0
 	env.fog_aerial_perspective = 0.85
 	env.fog_sky_affect = 0.2
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.0025
+	env.volumetric_fog_density = 0.0012
 	env.volumetric_fog_length = 160.0
 	env.volumetric_fog_anisotropy = 0.6
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.05
+	env.adjustment_contrast = 1.1
+	env.adjustment_saturation = 1.18
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -89,7 +86,7 @@ func _apply() -> void:
 	env.ambient_light_sky_contribution = lerpf(0.4, 1.0, day)
 	var night := 1.0 - clampf((elev + 6.0) / 12.0, 0.0, 1.0)
 	RenderingServer.global_shader_parameter_set("night", night)
-	env.fog_light_color = Color(0.55, 0.62, 0.72).lerp(Color(0.05, 0.06, 0.09), night)
+	env.fog_light_color = Color(0.5, 0.62, 0.8).lerp(Color(0.05, 0.06, 0.09), night)
 	for city in cities:
 		if city.mats.has("lamp_lens"):
 			city.mats.lamp_lens.emission_energy_multiplier = night * 8.0

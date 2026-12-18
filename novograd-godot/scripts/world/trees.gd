@@ -13,11 +13,20 @@ static func _setup() -> void:
 shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic;
+uniform float near_radius = 0.0;
 varying float variant;
-void vertex() { variant = INSTANCE_CUSTOM.r; NORMAL = vec3(0.0, 1.0, 0.0); }
+varying float dist;
+float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void vertex() {
+	variant = INSTANCE_CUSTOM.r;
+	NORMAL = vec3(0.0, 1.0, 0.0);
+	dist = length((MODEL_MATRIX[3].xyz - CAMERA_POSITION_WORLD).xz);
+}
 void fragment() {
 	vec4 c = texture(atlas, vec2((UV.x + variant) * 0.25, UV.y));
 	if (c.a < 0.45) discard;
+	// close up the full 3D trees (TreesNear) take over
+	if (dither(FRAGCOORD.xy) <= 1.0 - smoothstep(near_radius - 15.0, near_radius, dist)) discard;
 	ALBEDO = c.rgb * 1.1;
 	ROUGHNESS = 0.9;
 	BACKLIGHT = vec3(0.35, 0.4, 0.2);
@@ -37,8 +46,20 @@ void fragment() {
 			st.add_vertex(v[0])
 	_mesh = st.commit()
 
-static func build(parent: Node3D, xf: Array[Transform3D], variants: PackedInt32Array, tile := 0.0) -> void:
+static var _mat_far: ShaderMaterial
+
+static func build(parent: Node3D, xf: Array[Transform3D], variants: PackedInt32Array, tile := 0.0, near := false) -> void:
 	_setup()
+	var mat := _mat
+	if near:
+		if not _mat_far:
+			_mat_far = _mat.duplicate()
+			_mat_far.set_shader_parameter("near_radius", TreesNear.RADIUS)
+		mat = _mat_far
+		var tn := TreesNear.new()
+		tn.xf = xf
+		tn.variants = variants
+		parent.add_child(tn)
 	var groups := {}
 	for i in xf.size():
 		var key := Vector2i(floori(xf[i].origin.x / tile), floori(xf[i].origin.z / tile)) if tile > 0.0 else Vector2i.ZERO
@@ -60,7 +81,7 @@ static func build(parent: Node3D, xf: Array[Transform3D], variants: PackedInt32A
 			mm.set_instance_custom_data(k, Color(v, 0, 0, 0))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.material_override = _mat
+		mmi.material_override = mat
 		if tile > 0.0:
 			mmi.visibility_range_end = 1800.0
 			mmi.visibility_range_end_margin = 200.0

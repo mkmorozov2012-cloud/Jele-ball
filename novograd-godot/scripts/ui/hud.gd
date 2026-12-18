@@ -43,6 +43,7 @@ func _ready() -> void:
 	add_child(map_vp)
 	map_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	map_cam.size = MAP_M
+	map_cam.cull_mask = 0xFFFFF & ~2  # no grass / near trees on the minimap
 	map_cam.far = 2000.0
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
