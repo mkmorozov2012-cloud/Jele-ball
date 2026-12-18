@@ -22,10 +22,13 @@ TEXTURES = {  # name -> maps to fetch (1k jpg)
     'beige_wall_001': ['diff', 'nor_gl', 'arm'],
     'concrete_floor_02': ['diff', 'nor_gl', 'arm'],
     'leafy_grass': ['diff', 'nor_gl'],
+    'forest_ground_04': ['diff'],
+    'lichen_rock': ['diff'],
 }
 HDRIS = ['potsdamer_platz', 'venice_sunset', 'shanghai_bund']
 MODELS = ['fire_hydrant', 'metal_trash_can', 'utility_box_01', 'planter_box_01', 'street_lamp_01',
-          'painted_wooden_bench', 'outdoor_table_chair_set_01', 'potted_plant_02', 'trashbag', 'concrete_road_barrier']
+          'painted_wooden_bench', 'outdoor_table_chair_set_01', 'potted_plant_02', 'trashbag', 'concrete_road_barrier',
+          'fir_tree_01', 'tree_small_02']  # the two trees are rendered to impostors (tools/blender/tree_impostors.py)
 
 
 def get(url, path):

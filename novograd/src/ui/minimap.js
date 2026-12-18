@@ -1,7 +1,7 @@
 import { drawRegion } from '../world/region.js';
 
-const EXTENT = 2300;         // map image covers -EXTENT..EXTENT metres
-const PPM = 0.6;             // image pixels per metre
+const EXTENT = 5000;         // map image covers -EXTENT..EXTENT metres
+const PPM = 0.32;            // image pixels per metre
 const VIEW = 260;            // metres visible across the minimap
 const COLORS = { downtown: '#6b6f78', residential: '#7a6f64', rich: '#6f8a5e', industrial: '#76716a', park: '#4f7d3c', gas: '#6a6a6a', parking: '#5a5a5a' };
 

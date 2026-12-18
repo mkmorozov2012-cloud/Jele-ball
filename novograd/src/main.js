@@ -167,6 +167,10 @@ const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight); // ambient oc
 gtao.blendIntensity = 0.85;
 gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1 });
 composer.addPass(gtao);
+{ // alpha-tested impostors (userData.noAO) would enter GTAO's normal pass as solid quads: hide them there
+  const hide = gtao._overrideVisibility.bind(gtao);
+  gtao._overrideVisibility = () => { hide(); scene.traverse((o) => { if (o.userData.noAO && o.visible) { o.visible = false; gtao._visibilityCache.push(o); } }); };
+}
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.3, 0.5, 0.85);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -491,7 +495,8 @@ function frame(timestamp) {
       camera.lookAt(0, 30, 0);
     }
     env.update(dt, player.pos, camera, q);
-    city.region.update(dt, timestamp / 1000);
+    city.region.wild.setFar(QUALITY[state.settings.quality].far);
+    city.region.update(dt, timestamp / 1000, camera.position);
     pickups.update(dt, state.time);
     lights.update(dt);
     if (state.mode === 'playing') carEffects(dt);

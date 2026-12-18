@@ -24,6 +24,8 @@ export function loadPhotos() {
   const jobs = [load('asphalt', 'asphalt.jpg'), load('facade', 'facade_glass.jpg')];
   jobs.push(new Promise((res) => { const img = new Image(); img.onload = () => { photos.waternormals = img; res(); }; img.onerror = () => res(); img.src = `${import.meta.env.BASE_URL}assets/water/waternormals.jpg`; }));
   for (const n of scans) for (const m of ['diff', 'nor_gl', 'arm']) if (!(m === 'diff' && n === 'asphalt_05') && !(m === 'arm' && (n === 'leafy_grass' || n === 'coast_sand_01'))) jobs.push(ph(`${n}_${m}`, `${n}_${m}`));
+  jobs.push(ph('forest_ground_04_diff', 'forest_ground_04_diff'), ph('lichen_rock_diff', 'lichen_rock_diff'));
+  jobs.push(new Promise((res) => { const img = new Image(); img.onload = () => { photos.forest = img; res(); }; img.onerror = () => res(); img.src = `${import.meta.env.BASE_URL}assets/trees/forest.png`; }));
   return Promise.all(jobs);
 }
 

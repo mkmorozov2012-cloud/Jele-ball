@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hillY, fbm, wildMask, wildDistrict, buildWild, drawWild, WORLD, SEG } from './wild.js';
 import { CURB, HALF_CITY, HIGHWAY, HIGHWAY_W } from '../config.js';
 import { photos } from './textures.js';
 
@@ -41,7 +42,7 @@ export function terrainY(x, z) {
   if (z > 850) h = Math.max(shore(mainInland(x, z)), shore(islandInland(x, z)), isletY(x, z));
   const ld = Math.hypot(x - LAKE.x, z - LAKE.z) - LAKE.r;
   if (ld < 30) h = Math.min(h, ld > 0 ? -0.3 * (1 - ld / 30) : -0.3 + Math.max(-3, ld * 0.05));
-  return h;
+  return h + hillY(x, z);
 }
 
 // Bridge deck height (ramps at both ends) or null when (x, z) is not on it.
@@ -79,6 +80,8 @@ export function regionDistrict(x, z) {
   if (T) return T.key;
   if (islandInland(x, z) > 0) return 'island';
   if (Math.hypot(x - ISLET.x, z - ISLET.z) < ISLET.r) return 'islet';
+  const w = wildDistrict(x, z);
+  if (w) return w;
   const h = terrainY(x, z);
   if (h < WATER_Y) return Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 10 ? 'lake' : 'sea';
   if (z > 850 && h < 0) return 'beach';
@@ -100,7 +103,7 @@ export function buildRegion(ctx) {
   const updaters = [];
 
   // ----- terrain with beaches -----
-  const S = 6000, N = 300;
+  const S = WORLD, N = SEG;
   const geo = new THREE.PlaneGeometry(S, S, N, N).rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, sand = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
@@ -111,19 +114,35 @@ export function buildRegion(ctx) {
   }
   geo.setAttribute('sand', new THREE.BufferAttribute(sand, 1));
   geo.computeVertexNormals();
+  // bare rock on steep slopes and high up, forest floor under the woods
+  const rock = new Float32Array(pos.count), forest = new Float32Array(pos.count), nrm = geo.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), steep = 1 - nrm.getY(i);
+    rock[i] = clamp(Math.max((steep - 0.22) / 0.18, (y - 230) / 90), 0, 1);
+    forest[i] = wildMask(pos.getX(i), pos.getZ(i)) * (1 - rock[i]) * clamp((fbm(pos.getX(i), pos.getZ(i), 1 / 90, 3) - 0.38) * 4, 0, 1); // patches of forest floor in the grass
+  }
+  geo.setAttribute('rock', new THREE.BufferAttribute(rock, 1));
+  geo.setAttribute('forest', new THREE.BufferAttribute(forest, 1));
   geo.attributes.uv.array.forEach((v, i, a) => (a[i] = v * S / 8)); // one texture tile per 8 m
   const groundMat = mats.grass.clone();
   for (const k of ['map', 'normalMap']) if (groundMat[k]) { groundMat[k] = groundMat[k].clone(); groundMat[k].repeat.set(1, 1); }
   const sandTex = photos.coast_sand_01_diff ? new THREE.Texture(photos.coast_sand_01_diff) : null;
   if (sandTex) { sandTex.wrapS = sandTex.wrapT = THREE.RepeatWrapping; sandTex.colorSpace = THREE.SRGBColorSpace; sandTex.needsUpdate = true; }
+  const photoTex = (img) => { if (!img) return null; const t = new THREE.Texture(img); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; return t; };
+  const rockTex = photoTex(photos.lichen_rock_diff), forestTex = photoTex(photos.forest_ground_04_diff);
   groundMat.onBeforeCompile = (sh) => {
-    sh.uniforms.sandMap = { value: sandTex };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sand;\nvarying float vSand;\nvarying vec2 vSandUv;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSand = sand;\nvSandUv = uv * 0.5;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D sandMap;\nvarying float vSand;\nvarying vec2 vSandUv;')
+    Object.assign(sh.uniforms, { sandMap: { value: sandTex }, rockMap: { value: rockTex }, forestMap: { value: forestTex } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sand;\nattribute float rock;\nattribute float forest;\nvarying vec3 vMix;\nvarying vec2 vSandUv;\nvarying float vH;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMix = vec3(sand, rock, forest);\nvSandUv = uv * 0.5;\nvH = position.y;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D sandMap;\nuniform sampler2D rockMap;\nuniform sampler2D forestMap;\nvarying vec3 vMix;\nvarying vec2 vSandUv;\nvarying float vH;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 sandC = ${sandTex ? 'texture2D(sandMap, vSandUv).rgb' : 'vec3(0.76, 0.68, 0.52)'};
-        diffuseColor.rgb = mix(diffuseColor.rgb, sandC, smoothstep(0.0, 1.0, vSand));`);
+        vec3 forC = ${forestTex ? 'texture2D(forestMap, vSandUv * 1.6).rgb' : 'vec3(0.25, 0.22, 0.15)'};
+        vec3 rockC = ${rockTex ? 'texture2D(rockMap, vSandUv * 0.7).rgb' : 'vec3(0.45, 0.44, 0.42)'};
+        diffuseColor.rgb = mix(diffuseColor.rgb, forC, smoothstep(0.2, 0.9, vMix.z));
+        diffuseColor.rgb = mix(diffuseColor.rgb, rockC, smoothstep(0.0, 1.0, vMix.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.97), smoothstep(330.0, 380.0, vH) * (1.0 - 0.6 * vMix.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, sandC, smoothstep(0.0, 1.0, vMix.x));`);
   };
   groundMat.customProgramCacheKey = () => 'terrain-sand';
   const ground = new THREE.Mesh(geo, groundMat);
@@ -134,8 +153,8 @@ export function buildRegion(ctx) {
   const wn = photos.waternormals ? new THREE.Texture(photos.waternormals) : null;
   if (wn) { wn.wrapS = wn.wrapT = THREE.RepeatWrapping; wn.needsUpdate = true; wn.repeat.set(60, 40); }
   const waterMat = new THREE.MeshStandardMaterial({ color: '#1b4f63', roughness: 0.08, metalness: 0.2, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35), transparent: true, opacity: 0.9 });
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 6000).rotateX(-Math.PI / 2), waterMat);
-  sea.position.set(0, WATER_Y, 900 + 3000);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(WORLD + 1000, 5000).rotateX(-Math.PI / 2), waterMat);
+  sea.position.set(0, WATER_Y, 900 + 2500);
   const lakeMat = waterMat.clone(); if (wn) { lakeMat.normalMap = wn.clone(); lakeMat.normalMap.repeat.set(3, 3); lakeMat.normalMap.needsUpdate = true; }
   lakeMat.color.set('#244f45');
   const lake = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r + 6, 64).rotateX(-Math.PI / 2), lakeMat);
@@ -294,8 +313,9 @@ export function buildRegion(ctx) {
   }
 
   const bridgeSide = mats.concrete.clone(); bridgeSide.side = THREE.DoubleSide;
+  const wild = buildWild({ ...ctx, groundY: regionY });
   B.flush(Object.assign(Object.create(mats), { roadDeck: mats.road, runway: runwayMat(mats), apron: mats.concrete, bridgeSide }), grp);
-  return { update: (dt, t) => updaters.forEach((f) => f(dt, t)) };
+  return { wild, update: (dt, t, cam) => { updaters.forEach((f) => f(dt, t)); if (cam) wild.update(cam); } };
 }
 
 let _runway = null;
@@ -331,9 +351,10 @@ function airliner(rng) {
 // Minimap layer for the region (drawn before the city).
 export function drawRegion(g, X, PPM) {
   const R = (x0, z0, x1, z1, c) => { g.fillStyle = c; g.fillRect(X(x0), X(z0), (x1 - x0) * PPM, (z1 - z0) * PPM); };
-  g.fillStyle = '#2f6d93'; g.beginPath(); g.moveTo(X(-3000), X(3000));
-  for (let x = -3000; x <= 3000; x += 20) g.lineTo(X(x), X(coastZ(x) + 8));
-  g.lineTo(X(3000), X(3000)); g.closePath(); g.fill();
+  drawWild(g, X, PPM);
+  g.fillStyle = '#2f6d93'; g.beginPath(); g.moveTo(X(-WORLD / 2), X(WORLD / 2));
+  for (let x = -WORLD / 2; x <= WORLD / 2; x += 20) g.lineTo(X(x), X(coastZ(x) + 8));
+  g.lineTo(X(WORLD / 2), X(WORLD / 2)); g.closePath(); g.fill();
   g.fillStyle = '#d8c48f'; g.beginPath();
   for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.05) { const r = islandR(a); g.lineTo(X(ISLAND.x + Math.cos(a) * r), X(ISLAND.z + Math.sin(a) * r)); }
   g.fill();
