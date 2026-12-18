@@ -69,6 +69,15 @@ func district_of(bx: int, bz: int) -> String:
 		return "suburbs"
 	return "residential"
 
+## Index into blocks of the block under p, -1 outside the town.
+func block_at(p: Vector3) -> int:
+	var l := p - origin
+	if abs(l.x) > half or abs(l.z) > half:
+		return -1
+	var bx := clampi(int(floor((l.x + half) / BLOCK)), 0, grid - 1)
+	var bz := clampi(int(floor((l.z + half) / BLOCK)), 0, grid - 1)
+	return bx * grid + bz
+
 func district_at(p: Vector3) -> String:
 	var l := p - origin
 	if abs(l.x) > half + 8 or abs(l.z) > half + 8:

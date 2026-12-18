@@ -11,6 +11,8 @@ var player := Player.new()
 var rig := CameraRig.new()
 var hud := Hud.new()
 var cars: Array[Car] = []
+var traffic := Traffic.new()
+var crowd := Crowd.new()
 var _frame := 0
 var _args := {}
 
@@ -41,6 +43,10 @@ func _ready() -> void:
 	rig.target = player
 	rig.global_position = player.global_position
 	add_child(hud)
+	add_child(traffic)
+	traffic.setup(towns, player)
+	add_child(crowd)
+	crowd.setup(towns, player, traffic)
 	_spawn_cars()
 	if _args.has("skyE"):
 		sky.sky_mat.energy_multiplier = float(_args.skyE)
@@ -113,6 +119,21 @@ func _enter(c: Car) -> void:
 	rig.target = c
 	rig.yaw = atan2(-c.global_basis.z.x, -c.global_basis.z.z) + PI
 
+## Pull the driver out of an AI car: it becomes a real drivable car.
+func _steal(tc: Traffic.TCar) -> void:
+	if not tc:
+		return
+	var xf := tc.body.global_transform
+	traffic.take(tc)
+	var c := Car.new()
+	c.setup(tc.type, tc.paint)
+	add_child(c)
+	c.global_transform = Transform3D(xf.basis, xf.origin + Vector3(0, 0.4, 0))
+	cars.append(c)
+	_enter(c)
+	crowd.alarm(xf.origin, 25.0)
+	hud.show_toast("Угнано: " + Car.SPECS[tc.type].name, 3)
+
 func _exit_car() -> void:
 	var c := player.vehicle
 	c.driven = false
@@ -129,6 +150,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			var c := _nearest_car(4.5)
 			if c:
 				_enter(c)
+			else:
+				_steal(traffic.nearest(player.global_position, 5.0))
 	elif e.is_action_pressed("menu"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	elif e is InputEventMouseButton and e.pressed:
@@ -161,6 +184,6 @@ func _process(_dt: float) -> void:
 			var path: String = _args.shot if frames.size() == 1 else _args.shot.replace(".png", "_%d.png" % _frame)
 			if DisplayServer.get_name() != "headless":
 				get_viewport().get_texture().get_image().save_png(path)
-			print("shot saved ", path, " phys=", Engine.get_physics_frames(), " car_speed=", player.vehicle.speed_kmh() if player.vehicle else -1.0, " pos=", at)
+			print("shot saved ", path, " phys=", Engine.get_physics_frames(), " traffic=", traffic.cars.size(), " peds=", crowd.peds.size(), " car_speed=", player.vehicle.speed_kmh() if player.vehicle else -1.0, " pos=", at)
 			if str(_frame) == frames[-1]:
 				get_tree().quit()

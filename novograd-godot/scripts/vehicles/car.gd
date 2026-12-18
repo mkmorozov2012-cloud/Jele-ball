@@ -27,21 +27,8 @@ func setup(t: String, paint: Color) -> void:
 	mass = spec.mass
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, spec.H * 0.32, 0.1)
-	var scn: Node3D = load("res://assets/cars/%s.glb" % t).instantiate()
+	var scn := Car.model(t, paint)
 	add_child(scn)
-	for mi in scn.find_children("*", "MeshInstance3D", true, false):
-		var m := mi as MeshInstance3D
-		for s in m.mesh.get_surface_count():
-			var mat := m.mesh.surface_get_material(s)
-			if mat and mat.resource_name == "Paint" and t != "taxi" and t != "patrol":
-				var c := StandardMaterial3D.new()
-				c.albedo_color = paint
-				c.metallic = 0.5
-				c.roughness = 0.3
-				c.clearcoat_enabled = true
-				c.clearcoat = 1.0
-				c.clearcoat_roughness = 0.08
-				m.set_surface_override_material(s, c)
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(spec.W * 0.95, spec.H * 0.62, spec.L * 0.97)
@@ -70,6 +57,24 @@ func setup(t: String, paint: Color) -> void:
 			mesh.owner = null
 			mesh.reparent(w, false)
 			mesh.position = Vector3.ZERO
+
+## The GLB with its Paint material swapped for a clear-coated colour (taxi and patrol keep their livery).
+static func model(t: String, paint: Color) -> Node3D:
+	var scn: Node3D = load("res://assets/cars/%s.glb" % t).instantiate()
+	for mi in scn.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		for s in m.mesh.get_surface_count():
+			var mat := m.mesh.surface_get_material(s)
+			if mat and mat.resource_name == "Paint" and t != "taxi" and t != "patrol":
+				var c := StandardMaterial3D.new()
+				c.albedo_color = paint
+				c.metallic = 0.5
+				c.roughness = 0.3
+				c.clearcoat_enabled = true
+				c.clearcoat = 1.0
+				c.clearcoat_roughness = 0.08
+				m.set_surface_override_material(s, c)
+	return scn
 
 func _physics_process(dt: float) -> void:
 	var thr := 0.0
