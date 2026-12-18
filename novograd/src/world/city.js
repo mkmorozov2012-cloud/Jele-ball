@@ -195,7 +195,7 @@ export function buildCity(scene) {
       const hx = rng() < 0.5 ? x0 + 1 : x1 - 1;
       prop('hydrant', hx, z0 + (z1 - z0) * rng.range(0.35, 0.6), 0.25, hx < x0 + 2 ? -Math.PI / 2 : Math.PI / 2);
       if (rng() < 0.6) prop('utility', x0 + (x1 - x0) * rng.range(0.3, 0.4), z1 - 0.9, 0.45, 0);
-      // kerbside benches (backs to the road) and rubbish bags by the bins
+      // kerbside benches (facing the road) and rubbish bags by the bins
       if (rng() < 0.7) prop('bench', x0 + (x1 - x0) * 0.5, z0 + 0.9, 0.6, Math.PI);
       if (rng() < 0.7) prop('bench', x0 + (x1 - x0) * 0.5, z1 - 0.9, 0.6, 0);
       if (rng() < 0.5) prop('bench', x0 + 0.9, z0 + (z1 - z0) * 0.5, 0.6, -Math.PI / 2);

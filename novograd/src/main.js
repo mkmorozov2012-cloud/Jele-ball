@@ -89,6 +89,7 @@ const lights = new TrafficLights(scene, city.col);
 const traffic = new Traffic({ cars, lights, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar });
 const police = new Police({ cars, col: city.col, rng, spawn: (t, x, z, h) => spawnCar(t, x, z, h), remove: removeCar, hud });
 const peds = new Pedestrians(scene, rng, (ped) => police.crime('ped', 1, ped));
+peds.benches = city.props.bench;
 const shop = new ShopUI();
 const bigmap = new BigMap(document.getElementById('bigmap'), minimap, (p) => { state.waypoint = p; gps.timer = 0; });
 const gps = { timer: 0, line: null };

@@ -2,6 +2,7 @@ import { characterReady, createCharacter, applyOutfit, setBody, BODIES } from '.
 import { GRID, lineAt, ROAD } from '../config.js';
 import { districtOf, groundY } from '../world/city.js';
 
+const SIT_FACE = 0, SIT_FWD = 0.12; // bench model faces +z of its rotation
 const INSET = ROAD / 2 + 2.9; // walking line: 2.9 m in from the kerb
 const OUTFIT = {
   Jacket: ['#2b2f36', '#6b2d2d', '#2f4f3a', '#8a7a5a', '#384a6b', '#5a3d6b', '#4a4f57', '#1f1f1f', '#a0522d'],
@@ -49,6 +50,18 @@ export class Pedestrians {
     const p = loopPos(loop, s);
     const d = Math.hypot(p.x - focus.x, p.z - focus.z);
     if (d < minD || d > 95) return;
+    if (this.benches && this.rng() < 0.18) { // someone resting on a free bench nearby
+      const b = this.rng.pick(this.benches);
+      const db = Math.hypot(b.x - focus.x, b.z - focus.z);
+      if (db > minD && db < 95 && !this.list.some((q) => q.bench === b)) {
+        const ped = this._new(b.x, b.z);
+        ped.bench = b; ped.state = 'sit'; ped.loop = loop; ped.s = s;
+        ped.h = b.rot + SIT_FACE; ped.x = b.x + Math.sin(ped.h) * SIT_FWD; ped.z = b.z + Math.cos(ped.h) * SIT_FWD;
+        ped.y = b.y;
+        this.list.push(ped);
+        return;
+      }
+    }
     const ped = this._new(p.x, p.z);
     ped.loop = loop; ped.s = s;
     this.list.push(ped);
@@ -96,11 +109,13 @@ export class Pedestrians {
         if (sp > 6 && (c === playerCar || !c.ai)) threat = c;
       }
       if (ped.state === 'down') continue;
-      if (threat && (ped.state === 'walk' || ped.state === 'pause')) { ped.state = 'panic'; ped.timer = 5; }
+      if (threat && ped.state === 'sit') { ped.state = 'free'; ped.timer = 6; ped.h = Math.atan2(ped.x - threat.pos.x, ped.z - threat.pos.z); ped.bench = null; }
+      else if (threat && (ped.state === 'walk' || ped.state === 'pause')) { ped.state = 'panic'; ped.timer = 5; }
       else if (ped.state === 'walk' && this.rng() < dt * 0.025) { ped.state = 'pause'; ped.timer = this.rng.range(3, 9); } // stops to look around / phone
 
       let speed;
-      if (ped.state === 'pause') {
+      if (ped.state === 'sit') speed = -1;
+      else if (ped.state === 'pause') {
         speed = 0;
         if ((ped.timer -= dt) < 0) ped.state = 'walk';
       } else if (ped.state === 'free') {
@@ -123,12 +138,13 @@ export class Pedestrians {
         let dh = th - ped.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
         ped.h += dh * Math.min(1, dt * 8);
       }
-      ped.y = groundY(ped.x, ped.z);
+      if (ped.state !== 'sit') ped.y = groundY(ped.x, ped.z);
       const r = ped.r;
       r.root.position.set(ped.x, ped.y, ped.z);
       r.root.rotation.y = ped.h;
-      const a = speed > 3 ? r.play('Run') : speed > 0 ? r.play('Walk') : r.play('Idle', 0.4);
+      const a = speed > 3 ? r.play('Run') : speed > 0 ? r.play('Walk') : r.play(speed < 0 ? 'Sit' : 'Idle', 0.4);
       a.timeScale = speed > 3 ? speed / 4.2 : speed > 0 ? speed / 1.4 : 1;
+      if (speed < 0) speed = 0;
       r.mixer.update(dist < 60 ? dt : dt * 1); // keep in sync; cheap enough for ~20 rigs
     }
   }
