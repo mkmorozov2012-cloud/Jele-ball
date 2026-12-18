@@ -212,19 +212,38 @@ func _water() -> void:
 shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D nmap : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D depth : hint_depth_texture, filter_nearest;
+global uniform float night;
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec2 p = wpos.xz;
 	vec3 n1 = texture(nmap, p / 37.0 + TIME * vec2(0.012, 0.008)).rgb;
 	vec3 n2 = texture(nmap, p / 13.0 - TIME * vec2(0.01, -0.017)).rgb;
-	NORMAL_MAP = normalize(n1 + n2 - 0.5);
-	NORMAL_MAP_DEPTH = 0.6;
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-	ALBEDO = mix(vec3(0.01, 0.06, 0.09), vec3(0.03, 0.14, 0.17), fres);
-	ROUGHNESS = 0.04;
+	vec3 n3 = texture(nmap, p / 240.0 + TIME * vec2(0.003, 0.004)).rgb; // long swell
+	NORMAL_MAP = normalize(n1 + n2 + n3 * 1.5 - 1.25);
+	NORMAL_MAP_DEPTH = 0.7;
+	// water thickness from the scene depth behind this pixel
+	float zs = texture(depth, SCREEN_UV).r;
+	vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, zs, 1.0);
+	float scene_d = -vp.z / vp.w;
+	float thick = max(scene_d + VERTEX.z, 0.0);
+	vec2 off = (NORMAL_MAP.xy - 0.5) * 0.04 * clamp(thick * 0.3, 0.0, 1.0);
+	vec3 refr = textureLod(screen, SCREEN_UV + off, 0.0).rgb;
+	float tr = exp(-thick * 0.35);
+	vec3 deep = mix(vec3(0.01, 0.06, 0.1), vec3(0.003, 0.008, 0.015), night);
+	vec3 shallow = mix(vec3(0.06, 0.36, 0.38), vec3(0.01, 0.03, 0.04), night);
+	vec3 body = mix(deep, shallow, exp(-thick * 0.12));
+	// foam on the shoreline, broken up by the wave pattern
+	float fn = texture(nmap, p / 6.0 + TIME * vec2(0.03, 0.02)).r;
+	float foam = (1.0 - smoothstep(0.0, 0.45, thick)) * smoothstep(0.45, 0.75, fn + (1.0 - smoothstep(0.0, 0.15, thick)) * 0.4);
+	float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0);
+	ALBEDO = mix(body * (1.0 - tr), vec3(0.9), foam);
+	EMISSION = refr * tr * (1.0 - fres) * (1.0 - foam);
+	ROUGHNESS = mix(0.03, 0.8, foam);
 	METALLIC = 0.0;
-	SPECULAR = 0.6;
+	SPECULAR = mix(0.6, 0.2, foam);
 }
 """
 	var m := ShaderMaterial.new()

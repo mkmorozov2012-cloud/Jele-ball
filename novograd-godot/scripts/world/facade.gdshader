@@ -50,7 +50,7 @@ void fragment() {
 	vec3 w_alb = wall * (1.0 - grime);
 	// far away the window grid is smaller than a pixel: blend to its average instead of shimmering
 	vec2 fw = fwidth(m);
-	float far = smoothstep(0.04, 0.16, max(fw.x, fw.y) / min(sz.x, sz.y));
+	float far = smoothstep(0.09, 0.3, max(fw.x, fw.y) / min(sz.x, sz.y));
 	float cov = shop ? 0.8 : (window.x * window.y) / (cell.x * cell.y);
 	float gm = mix(inGlass ? 1.0 : 0.0, cov, far);
 	float fm = mix(inWin && !inGlass ? 1.0 : 0.0, 0.0, far);

@@ -81,6 +81,12 @@ func _beachfront() -> void:
 			continue
 		var h := 40.0 + (i * 37 % 60)
 		city._building(B, body, x - 40, x + 40, 1008, 1040, h, ["glass", "glass2", "stucco"][i % 3], true)
+		# sea-view balconies with glass railings on every floor
+		var fy := 7.0
+		while fy < h - 3.0:
+			B.box("trim", x - 38, x + 38, fy, fy + 0.22, 1040, 1041.8)
+			B.box("trim", x - 38, x + 38, fy + 1.0, fy + 1.06, 1041.7, 1041.8)
+			fy += 3.4
 		neon_sign(self, names[i % names.size()], Vector3(x, City.CURB + h - 4.0, 1040.3), 0.0, City.NEON[(i + 1) % City.NEON.size()], 0.02)
 		i += 1
 	# casino: wide low hall with a tower and a huge sign, gold lights
@@ -91,6 +97,52 @@ func _beachfront() -> void:
 		_glow(Vector3(x, 6, 1056), Color(1.0, 0.75, 0.3), 4.0, 22.0)
 	# promenade between the hotels and the sand
 	B.top("plaza", -1000, 1000, 0.05, 1040, 1085)
+	_beach_props()
+
+func _beach_props() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var palms: Array[Array] = [[], [], []]
+	var ground := func(x: float, z: float) -> float: return maxf(terrain.height(x, z), 0.0)
+	for x in range(-990, 1000, 22):
+		for z in [1043.0, 1083.0]:
+			var px := x + rng.randf_range(-3, 3)
+			palms[rng.randi() % 3].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(px, ground.call(px, z) + 0.05, z)))
+	# a few palms out on the sand
+	for k in 40:
+		var px := rng.randf_range(-980, 980)
+		var pz := rng.randf_range(1095, 1140)
+		palms[k % 3].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(px, ground.call(px, pz), pz)))
+	for v in 3:
+		var arr: Array[Transform3D] = []
+		arr.assign(palms[v])
+		Props.scatter(self, Props.palm(v + 1), arr, [], 1400.0)
+	# umbrella + two loungers groups in loose rows
+	var um: Array[Transform3D] = []
+	var uc: Array[Color] = []
+	var lg: Array[Transform3D] = []
+	var cols := [Color(0.85, 0.15, 0.12), Color(0.1, 0.35, 0.8), Color(0.95, 0.8, 0.15), Color(0.95, 0.95, 0.92), Color(0.1, 0.6, 0.5)]
+	for x in range(-960, 960, 9):
+		for row in 6:
+			if rng.randf() < 0.35:
+				continue
+			var px := x + rng.randf_range(-2.5, 2.5)
+			var pz := 1098.0 + row * 13.0 + rng.randf_range(-3, 3)
+			var y: float = ground.call(px, pz)
+			um.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).rotated(Vector3.RIGHT, rng.randf_range(-0.08, 0.08)), Vector3(px, y, pz)))
+			uc.append(cols[rng.randi() % cols.size()])
+			for sx in [-0.8, 0.8]:
+				lg.append(Transform3D(Basis(Vector3.UP, PI + rng.randf_range(-0.2, 0.2)), Vector3(px + sx, y, pz + 0.6)))
+	Props.scatter(self, Props.umbrella(), um, uc, 700.0)
+	Props.scatter(self, Props.lounger(), lg, [], 450.0)
+	# lifeguard towers
+	for x in [-700, -250, 250, 700]:
+		var y: float = ground.call(x, 1150.0)
+		B.box("trim", x - 1.2, x + 1.2, y + 3.0, y + 3.2, 1148.8, 1151.2)
+		B.walls("trim", x - 1.0, x + 1.0, y + 3.2, y + 4.4, 1149.0, 1151.0)
+		B.box("roof", x - 1.5, x + 1.5, y + 5.6, y + 5.8, 1148.5, 1151.5)
+		for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+			B.box("trim", x + c.x - 0.08, x + c.x + 0.08, y, y + 5.6, 1150 + c.y - 0.08, 1150 + c.y + 0.08)
 
 func _airport(at: Vector3, half: float, name: String) -> void:
 	# terminal on the west of the apron, a hangar on the east

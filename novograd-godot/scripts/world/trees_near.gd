@@ -119,7 +119,10 @@ void fragment() {
 	vec3 col = c.rgb * mix(0.75, 1.1, COLOR.r);
 	// snow on the upper side of fir branches in the northern state
 	float snow = conifer * smoothstep(1800.0, 2300.0, wpos.x) * smoothstep(0.1, 0.6, wnrm.y);
-	col = mix(col, vec3(0.92, 0.94, 0.98), snow * 0.8);
+	// patchy: snow lies in clumps on the branches, green shows through
+	float patch = smoothstep(0.35, 0.75, fract(sin(dot(floor(UV * vec2(10.0, 4.0)) + floor(wpos.xz), vec2(12.9898, 78.233))) * 43758.5453));
+	snow *= mix(0.25, 0.9, patch);
+	col = mix(col, vec3(0.92, 0.94, 0.98), snow);
 	ALBEDO = col;
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.35;

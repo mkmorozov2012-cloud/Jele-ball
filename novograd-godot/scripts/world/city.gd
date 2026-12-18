@@ -337,9 +337,9 @@ func _block(bx: int, bz: int) -> void:
 	var grp := Node3D.new()
 	add_child(grp)
 	B.commit(grp, mats)
-	# only skyline-sized blocks stay visible far away
+	# low blocks fade out first, skyline blocks stay visible far away
 	for mi in grp.get_children():
-		mi.visibility_range_end = 650.0 + _maxh * 18.0
+		mi.visibility_range_end = 2000.0 + _maxh * 25.0
 		mi.visibility_range_end_margin = 60.0
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	# street lights along the kerbs; kerbside parking on the outer lane (right-hand traffic)
