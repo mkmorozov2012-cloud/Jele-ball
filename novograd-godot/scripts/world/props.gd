@@ -158,3 +158,93 @@ static func scatter(parent: Node3D, mesh: Mesh, xf: Array[Transform3D], cols: Ar
 	mmi.visibility_range_end = range_end
 	parent.add_child(mmi)
 	return mmi
+
+static func _mat(col: Color, metal := 0.0, rough := 0.6) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metal
+	m.roughness = rough
+	return m
+
+static func _boxes(parts: Array, mat: Material) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in parts:
+		var b := BoxMesh.new()
+		b.size = p[0]
+		st.append_from(b, 0, Transform3D(p[2] if p.size() > 2 else Basis(), p[1]))
+	var mesh := st.commit()
+	mesh.surface_set_material(0, mat)
+	return mesh
+
+## Park bench facing +z: wooden slats on two iron frames.
+static func bench() -> ArrayMesh:
+	var mesh := _boxes([[Vector3(1.8, 0.05, 0.14), Vector3(0, 0.45, 0.15)], [Vector3(1.8, 0.05, 0.14), Vector3(0, 0.45, 0.0)], [Vector3(1.8, 0.05, 0.14), Vector3(0, 0.45, -0.15)],
+		[Vector3(1.8, 0.12, 0.04), Vector3(0, 0.7, -0.25), Basis(Vector3.RIGHT, -0.25)], [Vector3(1.8, 0.12, 0.04), Vector3(0, 0.86, -0.29), Basis(Vector3.RIGHT, -0.25)]], _mat(Color(0.45, 0.3, 0.18), 0.0, 0.8))
+	var frame := _boxes([[Vector3(0.06, 0.45, 0.5), Vector3(-0.8, 0.22, 0)], [Vector3(0.06, 0.45, 0.5), Vector3(0.8, 0.22, 0)], [Vector3(0.06, 0.5, 0.05), Vector3(-0.8, 0.7, -0.26)], [Vector3(0.06, 0.5, 0.05), Vector3(0.8, 0.7, -0.26)]], _mat(Color(0.12, 0.13, 0.13), 0.8, 0.4))
+	var st := SurfaceTool.new()
+	st.create_from(frame, 0)
+	st.commit(mesh)
+	mesh.surface_set_material(1, frame.surface_get_material(0))
+	return mesh
+
+static func bin() -> ArrayMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = 0.28
+	c.bottom_radius = 0.24
+	c.height = 0.95
+	c.radial_segments = 12
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.append_from(c, 0, Transform3D(Basis(), Vector3(0, 0.48, 0)))
+	var mesh := st.commit()
+	mesh.surface_set_material(0, _mat(Color(0.1, 0.22, 0.14), 0.6, 0.5))
+	return mesh
+
+static func hydrant() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var body := CylinderMesh.new()
+	body.top_radius = 0.13
+	body.bottom_radius = 0.15
+	body.height = 0.6
+	body.radial_segments = 10
+	st.append_from(body, 0, Transform3D(Basis(), Vector3(0, 0.3, 0)))
+	var cap := SphereMesh.new()
+	cap.radius = 0.14
+	cap.height = 0.2
+	cap.radial_segments = 10
+	cap.rings = 4
+	st.append_from(cap, 0, Transform3D(Basis(), Vector3(0, 0.62, 0)))
+	var nz := CylinderMesh.new()
+	nz.top_radius = 0.06
+	nz.bottom_radius = 0.06
+	nz.height = 0.42
+	nz.radial_segments = 8
+	st.append_from(nz, 0, Transform3D(Basis(Vector3.FORWARD, PI / 2), Vector3(0, 0.42, 0)))
+	var mesh := st.commit()
+	mesh.surface_set_material(0, _mat(Color(0.7, 0.08, 0.05), 0.2, 0.45))
+	return mesh
+
+## Bus shelter facing +z: posts, roof, glass back panel, bench, lit advert panel on one end.
+static func shelter() -> ArrayMesh:
+	var mesh := _boxes([[Vector3(0.08, 2.5, 0.08), Vector3(-1.9, 1.25, -0.6)], [Vector3(0.08, 2.5, 0.08), Vector3(1.9, 1.25, -0.6)], [Vector3(0.08, 2.5, 0.08), Vector3(-1.9, 1.25, 0.6)], [Vector3(0.08, 2.5, 0.08), Vector3(1.9, 1.25, 0.6)],
+		[Vector3(4.1, 0.12, 1.6), Vector3(0, 2.55, 0)], [Vector3(3.6, 0.06, 0.4), Vector3(0, 0.48, -0.35)]], _mat(Color(0.2, 0.22, 0.24), 0.8, 0.35))
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.6, 0.7, 0.75, 0.25)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.05
+	glass.metallic = 0.3
+	var g := _boxes([[Vector3(3.8, 2.2, 0.03), Vector3(0, 1.3, -0.62)]], glass)
+	var ad := StandardMaterial3D.new()
+	ad.albedo_color = Color(0.9, 0.9, 0.95)
+	ad.emission_enabled = true
+	ad.emission = Color(0.85, 0.9, 1.0)
+	ad.emission_energy_multiplier = 1.6
+	var a := _boxes([[Vector3(0.12, 1.7, 1.2), Vector3(1.95, 1.2, 0)]], ad)
+	for extra in [g, a]:
+		var st := SurfaceTool.new()
+		st.create_from(extra, 0)
+		st.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, extra.surface_get_material(0))
+	return mesh

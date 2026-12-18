@@ -15,7 +15,7 @@ var amb_override := -1.0
 func _ready() -> void:
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
-	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	sky.radiance_size = Sky.RADIANCE_SIZE_512
 	sky_mat.shader = preload("res://scripts/world/sky.gdshader")
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky

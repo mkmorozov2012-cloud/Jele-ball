@@ -12,10 +12,10 @@ float noise(vec2 p) {
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
-float fbm(vec2 p) {
+float fbm(vec2 p, int oct) {
 	float v = 0.0;
 	float a = 0.5;
-	for (int i = 0; i < 6; i++) {
+	for (int i = 0; i < oct; i++) {
 		v += a * noise(p);
 		p = p * 2.03 + vec2(1.7, 9.2);
 		a *= 0.5;
@@ -54,15 +54,17 @@ void sky() {
 	// clouds on a flat layer
 	if (d.y > 0.01) {
 		vec2 cp = d.xz / (d.y + 0.06) * 1.6 + vec2(TIME * wind, TIME * wind * 0.4);
-		float n = fbm(cp);
+		// the reflection cubemap gets soft, low-detail clouds (sharp ones alias in glass)
+		int oct = AT_CUBEMAP_PASS ? 3 : 6;
+		float n = fbm(cp, oct);
 		float c = smoothstep(1.0 - cloud_cover, 1.0 - cloud_cover + 0.35, n);
-		float thick = fbm(cp * 2.0 + 4.0);
+		float thick = fbm(cp * 2.0 + 4.0, oct);
 		vec3 lit = mix(vec3(0.05, 0.06, 0.09), vec3(1.0, 0.98, 0.95), day);
 		lit = mix(lit, vec3(1.0, 0.6, 0.35), dusk * 0.7);
 		vec3 shade = lit * mix(0.55, 0.85, thick) * mix(vec3(0.75, 0.8, 0.9), vec3(1.0), day * 0.3);
 		vec3 cc = mix(lit, shade, smoothstep(0.3, 0.9, c * thick * 1.4));
 		cc += vec3(1.0, 0.9, 0.75) * pow(max(mu, 0.0), 8.0) * 0.6 * day; // silver lining near the sun
-		float fade = smoothstep(0.01, 0.18, d.y);
+		float fade = smoothstep(0.01, 0.18, d.y) * (AT_CUBEMAP_PASS ? smoothstep(0.05, 0.35, d.y) : 1.0);
 		col = mix(col, cc, c * fade * 0.92);
 	}
 	COLOR = col;

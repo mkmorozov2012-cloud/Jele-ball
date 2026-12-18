@@ -16,9 +16,10 @@ uniform float sill = 0.9;            // bottom of the window inside its cell (m)
 uniform float frame = 0.06;          // frame width (m)
 uniform vec3 glass_tint : source_color = vec3(0.09, 0.12, 0.15);
 uniform vec3 frame_color : source_color = vec3(0.18, 0.18, 0.19);
-uniform float ground_floor = 0.0;    // >0: shop-front glazing up to this height
+uniform float ground_floor = 0.0;
+uniform float daylit = 0.0;          // share of office rooms with lights on during the day    // >0: shop-front glazing up to this height
 
-varying vec3 seed;
+varying flat vec3 seed;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -78,6 +79,11 @@ void fragment() {
 		icol = mix(icol, vec3(0.2 + 0.5 * fract(rh1 * 31.0), 0.25, 0.3), step(abs(q.x), rw * 0.18) * step(abs(q.y), 0.4) * step(0.4, fract(rh1 * 5.0)));
 	} else if (t == ty) {
 		icol = rt.y < 0.0 ? mix(vec3(0.28, 0.18, 0.1), vec3(0.35, 0.35, 0.38), step(0.6, fract(rh1 * 3.0))) : vec3(0.85);
+		// office desks: dark blocks on the floor seen through the glass
+		if (rt.y < 0.0 && daylit > 0.0) {
+			vec2 dk = fract(vec2(hp.x / 1.8, -hp.z / 2.2));
+			icol *= mix(1.0, 0.35, step(0.15, dk.x) * step(dk.x, 0.85) * step(0.25, dk.y) * step(dk.y, 0.6));
+		}
 	} else {
 		icol = wallp;
 	}
@@ -86,9 +92,15 @@ void fragment() {
 	// ceiling lamp glow at night in lit rooms
 	vec2 lc = hp.xz - vec2(rw * 0.5, -rd * 0.5);
 	float lamp = exp(-dot(lc, lc) * 0.6) * step(rh - 0.01, hp.y);
-	float lit_r = step(1.0 - seed.g, hr) * night;
 	float day_l = 1.0 - night;
-	vec3 interior = icol * (0.16 * day_l + lit_r * room * 1.4) + room * lamp * lit_r * 3.0;
+	float on_day = step(1.0 - daylit, fract(rh1 * 23.0)) * day_l;
+	float lit_r = max(step(1.0 - seed.g, hr) * night, on_day);
+	// ceiling light panels in lit rooms
+	vec2 pg = fract(vec2(hp.x / 1.8, -hp.z / 1.5));
+	float panel = step(rh - 0.01, hp.y) * step(0.3, pg.x) * step(pg.x, 0.7) * step(0.35, pg.y) * step(pg.y, 0.65);
+	lamp = max(lamp * (1.0 - daylit), panel * step(0.01, daylit) * 0.45);
+	vec3 lc_col = daylit > 0.0 ? vec3(0.92, 0.96, 1.0) : room;
+	vec3 interior = icol * (0.16 * day_l + lit_r * lc_col * mix(1.4, 0.3, on_day)) + lc_col * lamp * lit_r * 3.0;
 	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
 	vec3 g_int = (blind > 0.5 ? vec3(0.55, 0.52, 0.48) * (0.35 * day_l + lit_r) : interior) * (1.0 - fres);
@@ -96,7 +108,7 @@ void fragment() {
 	g_int = mix(g_int, vec3(1.0, 0.82, 0.6) * blk * night * 0.35 + glass_tint * 0.3 * day_l, far);
 	ALBEDO = mix(mix(w_alb, frame_color, fm), glass_tint * 1.6, gm);
 	METALLIC = mix(mix(orm.b, 0.6, fm), 0.45, gm);
-	ROUGHNESS = mix(mix(orm.g, 0.45, fm), 0.03 + 0.04 * fract(h * 11.0), gm);
+	ROUGHNESS = mix(mix(orm.g, 0.45, fm), 0.07 + 0.05 * fract(h * 11.0), gm);
 	AO = mix(orm.r, 1.0, max(gm, fm));
 	NORMAL_MAP = mix(texture(wall_normal, tuv).rgb, vec3(0.5, 0.5, 1.0), max(gm, fm));
 	SPECULAR = mix(0.5, 0.7, gm);

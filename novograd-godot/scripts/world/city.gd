@@ -22,6 +22,8 @@ var car_spots: Array = []        # [Vector3, heading]
 var blocks: Array = []           # {x0,x1,z0,z1,kind}
 var _light_xf: Array[Transform3D] = []
 var _tree_xf: Array[Transform3D] = []
+## Street furniture transforms by prop name (benches, bins, hydrants, bus shelters).
+var _furn := {"bench": [], "bin": [], "hydrant": [], "shelter": []}
 var lamp_points: Array[Vector3] = [] # lamp heads, for night lights
 var club_points: Array = []          # [door position, name]
 var bank_door := Vector3.ZERO
@@ -97,6 +99,7 @@ func build() -> void:
 			_block(bx, bz)
 	_street_lights()
 	_trees()
+	_furniture()
 
 func _tex(n: String) -> Texture2D:
 	var p := "res://assets/tex/%s.jpg" % n
@@ -145,10 +148,24 @@ func _materials() -> void:
 	mats.lot = _pbr("asphalt_05", 4.0)
 	mats.lot.albedo_texture = _tex("asphalt")
 	mats.trim = _pbr("concrete_floor_02", 2.0, Color(0.85, 0.84, 0.8))
+	mats.hvac = _pbr("box_profile_metal_sheet", 1.5, Color(0.6, 0.62, 0.64))
+	mats.tank = _pbr("concrete_floor_02", 2.0, Color(0.45, 0.38, 0.3))
+	var aw := StandardMaterial3D.new()
+	aw.vertex_color_use_as_albedo = true
+	aw.roughness = 0.85
+	mats.awning = aw
+	var rl := StandardMaterial3D.new()
+	rl.albedo_color = Color(0.3, 0.0, 0.0)
+	rl.emission_enabled = true
+	rl.emission = Color(1.0, 0.05, 0.02)
+	rl.emission_energy_multiplier = 6.0
+	mats.redlight = rl
 	# facades: glass curtain wall, offices, brick, stucco, villas, warehouses
 	mats.glass = _facade("concrete_tile_facade", Vector2(1.8, 3.6), Vector2(1.72, 3.3), Color(0.12, 0.2, 0.26), Color(0.7, 0.72, 0.75), 3.0, 0.0, 0.15)
 	mats.glass2 = _facade("concrete_tile_facade", Vector2(1.5, 3.5), Vector2(1.42, 3.2), Color(0.16, 0.17, 0.16), Color(0.55, 0.55, 0.55), 3.0, 0.0, 0.15)
 	mats.office = _facade("concrete_tile_facade", Vector2(3.0, 3.6), Vector2(2.3, 2.1), Color(0.1, 0.13, 0.16), Color.WHITE, 3.0, 4.5)
+	for k in ["glass", "glass2", "office"]:
+		mats[k].set_shader_parameter("daylit", 0.45)
 	mats.brick = _facade("brick_wall_001", Vector2(3.2, 3.2), Vector2(1.3, 1.8), Color(0.08, 0.09, 0.1), Color.WHITE, 2.5, 3.8)
 	mats.stucco = _facade("white_stucco", Vector2(3.4, 3.2), Vector2(1.5, 1.8), Color(0.08, 0.1, 0.12), Color(0.95, 0.9, 0.82), 3.0, 3.8)
 	mats.beige = _facade("beige_wall_001", Vector2(3.2, 3.2), Vector2(1.4, 1.8), Color(0.08, 0.09, 0.1), Color.WHITE, 3.0, 3.8)
@@ -168,21 +185,117 @@ func _box_col(body: StaticBody3D, x0: float, x1: float, y0: float, y1: float, z0
 func _building(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: float, z1: float, h: float, mat: String, cornice := true, roof := "") -> void:
 	_maxh = maxf(_maxh, h)
 	var col := Color(rng.randf(), rng.randf_range(0.12, 0.35), rng.randf())
-	B.walls(mat, x0, x1, CURB, CURB + h, z0, z1, col)
-	if roof != "":
-		_gable(B, roof, mat, x0, x1, z0, z1, CURB + h, minf(x1 - x0, z1 - z0) * 0.32, col)
-		_box_col(body, x0, x1, 0, CURB + h, z0, z1)
-		return
-	B.top("roof", x0, x1, CURB + h, z0, z1)
-	if cornice:
-		B.box("trim", x0 - 0.25, x1 + 0.25, CURB + h - 0.25, CURB + h + 0.55, z0 - 0.25, z1 + 0.25)
-	# rooftop clutter
-	if x1 - x0 > 8 and z1 - z0 > 8:
-		for k in rng.randi_range(1, 3):
-			var ax := rng.randf_range(x0 + 1.5, x1 - 3.0)
-			var az := rng.randf_range(z0 + 1.5, z1 - 3.0)
-			B.box("trim", ax, ax + 1.4, CURB + h, CURB + h + 1.0, az, az + 1.0)
 	_box_col(body, x0, x1, 0, CURB + h, z0, z1)
+	if roof != "":
+		B.walls(mat, x0, x1, CURB, CURB + h, z0, z1, col)
+		_gable(B, roof, mat, x0, x1, z0, z1, CURB + h, minf(x1 - x0, z1 - z0) * 0.32, col)
+		return
+	var w := x1 - x0
+	var d := z1 - z0
+	var masonry := mat in ["brick", "stucco", "beige", "office"]
+	var ox0 := x0
+	var ox1 := x1
+	var oz0 := z0
+	var oz1 := z1
+	var base_top := CURB + h
+	# tall towers step back once (sometimes twice) near the top
+	var y := CURB
+	var tiers := 0
+	if h > 55 and w > 16 and d > 16 and rng.randf() < 0.75:
+		tiers = 2 if h > 110 and rng.randf() < 0.5 else 1
+	for t in tiers + 1:
+		var top := CURB + h if t == tiers else CURB + h * (rng.randf_range(0.55, 0.72) if t == 0 else rng.randf_range(0.82, 0.9))
+		if t > 0:
+			var ins := minf(x1 - x0, z1 - z0) * rng.randf_range(0.1, 0.17)
+			x0 += ins
+			x1 -= ins
+			z0 += ins
+			z1 -= ins
+		B.walls(mat, x0, x1, y, top, z0, z1, col)
+		B.top("roof", x0, x1, top, z0, z1)
+		_ring(B, "trim", x0, x1, z0, z1, top - 0.1, top + 1.1, 0.3, 0.0)   # parapet
+		if cornice or t < tiers:
+			_ring(B, "trim", x0, x1, z0, z1, top - 0.6, top - 0.1, 0.5, 0.35) # projecting cornice
+		if t == 0:
+			base_top = top
+		y = top
+	var roof_y := CURB + h
+	var rx0 := x0
+	var rx1 := x1
+	var rz0 := z0
+	var rz1 := z1
+	x0 = ox0
+	x1 = ox1
+	z0 = oz0
+	z1 = oz1
+	if masonry:
+		# ground-floor ledge, corner pilasters, floor bands every few storeys
+		_ring(B, "trim", x0, x1, z0, z1, CURB + 3.6, CURB + 3.9, 0.3, 0.25)
+		for c in [Vector2(x0, z0), Vector2(x1, z0), Vector2(x0, z1), Vector2(x1, z1)]:
+			B.box("trim", c.x - 0.35, c.x + 0.35, CURB, base_top, c.y - 0.35, c.y + 0.35)
+		var band := 3.2 * rng.randi_range(2, 4)
+		var by := CURB + 3.9 + band
+		while by < base_top - 2.0:
+			_ring(B, "trim", x0, x1, z0, z1, by, by + 0.18, 0.12, 0.12)
+			by += band
+		# shop awnings along the street sides
+		if mat != "office":
+			var acol: Color = AWNINGS[rng.randi() % AWNINGS.size()]
+			for side in 4:
+				var ln := w if side < 2 else d
+				var u := 1.5
+				while u < ln - 4.0:
+					var aw := rng.randf_range(3.0, 5.0)
+					if rng.randf() < 0.6:
+						match side:
+							0: B.box("awning", x0 + u, x0 + u + aw, CURB + 3.0, CURB + 3.12, z0 - 1.5, z0, acol)
+							1: B.box("awning", x0 + u, x0 + u + aw, CURB + 3.0, CURB + 3.12, z1, z1 + 1.5, acol)
+							2: B.box("awning", x0 - 1.5, x0, CURB + 3.0, CURB + 3.12, z0 + u, z0 + u + aw, acol)
+							3: B.box("awning", x1, x1 + 1.5, CURB + 3.0, CURB + 3.12, z0 + u, z0 + u + aw, acol)
+					u += aw + rng.randf_range(0.8, 2.5)
+	# rooftop (of the top tier): lift machine room, AC units, water tank, antenna with an aviation light
+	x0 = rx0
+	x1 = rx1
+	z0 = rz0
+	z1 = rz1
+	w = x1 - x0
+	d = z1 - z0
+	if w > 8 and d > 8:
+		var mx := rng.randf_range(x0 + 1.5, x1 - 5.5)
+		var mz := rng.randf_range(z0 + 1.5, z1 - 5.5)
+		B.box("trim", mx, mx + 4.0, roof_y, roof_y + 3.2, mz, mz + 4.0)
+		for k in rng.randi_range(2, 7):
+			var ax := rng.randf_range(x0 + 1.0, x1 - 2.4)
+			var az := rng.randf_range(z0 + 1.0, z1 - 2.0)
+			B.box("hvac", ax, ax + 1.4, roof_y, roof_y + 1.0, az, az + 1.0)
+		if mat in ["brick", "stucco", "beige"] and rng.randf() < 0.5:
+			var tx := rng.randf_range(x0 + 2.0, x1 - 4.0)
+			var tz := rng.randf_range(z0 + 2.0, z1 - 4.0)
+			for lx in [tx, tx + 2.0]:
+				for lz in [tz, tz + 2.0]:
+					B.box("hvac", lx - 0.08, lx + 0.08, roof_y, roof_y + 2.5, lz - 0.08, lz + 0.08)
+			B.box("tank", tx - 0.3, tx + 2.3, roof_y + 2.5, roof_y + 5.0, tz - 0.3, tz + 2.3)
+		if h > 80:
+			var cx := (x0 + x1) / 2
+			var cz := (z0 + z1) / 2
+			var mh := rng.randf_range(8, 20)
+			B.box("hvac", cx - 0.2, cx + 0.2, roof_y, roof_y + mh, cz - 0.2, cz + 0.2)
+			B.box("redlight", cx - 0.35, cx + 0.35, roof_y + mh, roof_y + mh + 0.5, cz - 0.35, cz + 0.35)
+			for c in [Vector2(x0 + 0.5, z0 + 0.5), Vector2(x1 - 0.5, z1 - 0.5)]:
+				B.box("redlight", c.x - 0.25, c.x + 0.25, roof_y + 1.1, roof_y + 1.5, c.y - 0.25, c.y + 0.25)
+
+const AWNINGS := [Color(0.6, 0.08, 0.06), Color(0.08, 0.25, 0.15), Color(0.1, 0.15, 0.4), Color(0.75, 0.55, 0.15), Color(0.2, 0.2, 0.22), Color(0.85, 0.85, 0.8)]
+
+## A rectangular ring of boxes around (x0..x1, z0..z1): thickness th inwards-from-edge, sticking out by `out`.
+func _ring(B: MeshBuilder, k: String, x0: float, x1: float, z0: float, z1: float, y0: float, y1: float, th: float, out: float) -> void:
+	x0 -= out
+	x1 += out
+	z0 -= out
+	z1 += out
+	B.box(k, x0, x1, y0, y1, z0, z0 + th)
+	B.box(k, x0, x1, y0, y1, z1 - th, z1)
+	B.box(k, x0, x0 + th, y0, y1, z0 + th, z1 - th)
+	B.box(k, x1 - th, x1, y0, y1, z0 + th, z1 - th)
 
 var _maxh := 0.0
 # Gable roof with the ridge along the longer side, 0.5 m eaves; the gable ends use the wall material.
@@ -348,6 +461,7 @@ func _block(bx: int, bz: int) -> void:
 		_light(x1 - 0.6, z0 + (z1 - z0) * (1 - t), PI / 2)
 		_light(x0 + (x1 - x0) * (1 - t), z0 + 0.6, PI)
 		_light(x0 + (x1 - x0) * t, z1 - 0.6, 0)
+	_furnish(x0, x1, z0, z1, kind)
 	if rng.randf() < 0.5:
 		car_spots.append([Vector3(x0 - 2.3, 0, (z0 + z1) / 2 + rng.randf_range(-20, 20)), PI])
 	if rng.randf() < 0.5:
@@ -455,8 +569,54 @@ func _street_lights() -> void:
 		mmi.multimesh = mm
 		add_child(mmi)
 
+## Sidewalk dressing for one block: per side, a few benches and bins against the buildings,
+## hydrants near the corners, street trees on the kerb in busy districts, sometimes a bus shelter.
+func _furnish(x0: float, x1: float, z0: float, z1: float, kind: String) -> void:
+	if kind in ["park", "parking"]:
+		return
+	var busy := kind in ["downtown", "nightlife", "plaza", "residential", "rich", "bank"]
+	for side in 4:
+		# side frame: origin at the kerb corner, `along` runs along the kerb, `inn` points into the block
+		var a: Vector3
+		var along: Vector3
+		var inn: Vector3
+		var ln: float
+		match side:
+			0:
+				a = Vector3(x0, CURB, z0); along = Vector3.RIGHT; inn = Vector3.BACK; ln = x1 - x0
+			1:
+				a = Vector3(x1, CURB, z1); along = Vector3.LEFT; inn = Vector3.FORWARD; ln = x1 - x0
+			2:
+				a = Vector3(x0, CURB, z1); along = Vector3.FORWARD; inn = Vector3.RIGHT; ln = z1 - z0
+			_:
+				a = Vector3(x1, CURB, z0); along = Vector3.BACK; inn = Vector3.LEFT; ln = z1 - z0
+		var face := Basis(Vector3.UP, atan2(-inn.x, -inn.z))   # +z of the prop faces the road
+		_furn.hydrant.append(Transform3D(face, a + along * 5.0 + inn * 0.7))
+		var u := 9.0
+		while u < ln - 9.0:
+			var r := rng.randf()
+			var p := a + along * u
+			if busy and r < 0.3:
+				_tree_xf.append(_tree_at(p.x + inn.x * 1.1, p.z + inn.z * 1.1))
+			elif r < 0.45:
+				_furn.bench.append(Transform3D(face, p + inn * 3.3))
+			elif r < 0.6:
+				_furn.bin.append(Transform3D(face, p + inn * 1.0))
+			u += rng.randf_range(6.0, 11.0)
+		if style == "metro" and rng.randf() < 0.25:
+			_furn.shelter.append(Transform3D(face, a + along * (ln * 0.5) + inn * 2.6))
+
+func _furniture() -> void:
+	var meshes := {"bench": Props.bench(), "bin": Props.bin(), "hydrant": Props.hydrant(), "shelter": Props.shelter()}
+	for k in _furn:
+		if _furn[k].is_empty():
+			continue
+		var arr: Array[Transform3D] = []
+		arr.assign(_furn[k])
+		Props.scatter(self, meshes[k], arr, [], 300.0 if k != "shelter" else 500.0)
+
 func _trees() -> void:
 	var v := PackedInt32Array()
 	for i in _tree_xf.size():
-		v.append(3 if rng.randf() < (0.1 if style == "ski" else 0.6) else rng.randi() % 3) # mostly broadleaf in town
-	Trees.build(self, _tree_xf, v)
+		v.append(3 if rng.randf() < (0.1 if style == "ski" else (0.92 if style == "metro" else 0.6)) else rng.randi() % 3) # mostly broadleaf in town
+	Trees.build(self, _tree_xf, v, 0.0, true)

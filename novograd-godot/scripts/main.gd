@@ -72,6 +72,8 @@ func _ready() -> void:
 	if args.has("amb"):
 		sky.env.ambient_light_energy = float(args.amb)
 		sky.amb_override = float(args.amb)
+	if args.has("novol"):
+		sky.env.volumetric_fog_enabled = false
 	if args.has("noss"):
 		sky.env.ssao_enabled = false
 		sky.env.ssil_enabled = false
