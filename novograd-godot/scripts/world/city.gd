@@ -152,7 +152,7 @@ func _hwall(n: String, metres: float, paint: float, gain := 1.0, swap := false) 
 func _materials() -> void:
 	# detailed houses (House)
 	mats.hw_siding = _hwall("white_planks_clean", 2.0, 1.0, 1.25, true)
-	mats.hw_plaster = _hwall("white_plaster_02", 2.5, 1.0, 1.6)
+	mats.hw_plaster = _hwall("white_plaster_02", 2.5, 1.0, 2.0)
 	mats.hw_brick = _hwall("red_brick_03", 2.0, 0.0)
 	mats.hw_blue = _hwall("blue_painted_planks", 2.0, 0.0)
 	var hg := ShaderMaterial.new()
@@ -162,8 +162,32 @@ func _materials() -> void:
 	mats.frame.roughness = 0.5
 	mats.found = _pbr("concrete_floor_02", 1.5, Color(0.55, 0.53, 0.5))
 	mats.slate2 = _pbr("roof_slates_02", 2.5)
-	mats.hmetal = _pbr("box_profile_metal_sheet", 0.5, Color(0.55, 0.57, 0.58))
-	mats.hmetal.metallic = 0.6
+	var ht := StandardMaterial3D.new()
+	ht.albedo_color = Color(0.9, 0.9, 0.87)
+	ht.roughness = 0.6
+	mats.htrim = ht
+	var hm := StandardMaterial3D.new()
+	hm.albedo_color = Color(0.5, 0.52, 0.53)
+	hm.metallic = 0.7
+	hm.roughness = 0.4
+	mats.hmetal = hm
+	mats.hw_metal = _hwall("box_profile_metal_sheet", 1.5, 1.0, 2.6)
+	mats.hw_metal.set_shader_parameter("desat", 1.0)
+	mats.hw_metal.set_shader_parameter("streak_col", Color(0.35, 0.17, 0.07))
+	mats.hw_metal.set_shader_parameter("streak_amt", 0.4)
+	mats.roller = _hwall("box_profile_metal_sheet", 0.6, 1.0, 2.4, true)
+	mats.roller.set_shader_parameter("desat", 1.0)
+	mats.hroof = _hwall("box_profile_metal_sheet", 1.5, 0.0, 1.9)
+	mats.hroof.set_shader_parameter("desat", 1.0)
+	mats.hroof.set_shader_parameter("streak_col", Color(0.3, 0.16, 0.08))
+	mats.hroof.set_shader_parameter("streak_amt", 0.4)
+	mats.container = _hwall("box_profile_metal_sheet", 0.8, 1.0, 2.4)
+	mats.container.set_shader_parameter("desat", 1.0)
+	mats.container.set_shader_parameter("streak_col", Color(0.35, 0.17, 0.07))
+	mats.container.set_shader_parameter("streak_amt", 0.45)
+	var fm := ShaderMaterial.new()
+	fm.shader = preload("res://scripts/world/fence.gdshader")
+	mats.fence = fm
 	for k in ["shutter", "hdoor"]:
 		var vm := StandardMaterial3D.new()
 		vm.vertex_color_use_as_albedo = true
@@ -327,6 +351,50 @@ func _building(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: flo
 			for c in [Vector2(x0 + 0.5, z0 + 0.5), Vector2(x1 - 0.5, z1 - 0.5)]:
 				B.box("redlight", c.x - 0.25, c.x + 0.25, roof_y + 1.1, roof_y + 1.5, c.y - 0.25, c.y + 0.25)
 
+const CONTAINERS := [Color(0.7, 0.18, 0.12), Color(0.15, 0.3, 0.55), Color(0.2, 0.45, 0.3), Color(0.8, 0.55, 0.15), Color(0.6, 0.6, 0.6), Color(0.45, 0.25, 0.4)]
+
+## Industrial yard: chain-link fence with a gate, stacked shipping containers, pallets.
+func _yard(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: float, z1: float) -> void:
+	var y := CURB
+	# fence on the two street sides (x1 and z1), gate gap in the middle of x1 side
+	var gz := (z0 + z1) / 2
+	for seg in [[Vector3(x1, y, z0), Vector3(x1, y, gz - 3.5)], [Vector3(x1, y, gz + 3.5), Vector3(x1, y, z1)], [Vector3(x0, y, z1), Vector3(x1, y, z1)]]:
+		var a: Vector3 = seg[0]
+		var b: Vector3 = seg[1]
+		var dir := (b - a).normalized()
+		var n := dir.cross(Vector3.UP)
+		var ln := a.distance_to(b)
+		House.q(B, "fence", a, b, b + Vector3.UP * 2.2, a + Vector3.UP * 2.2, n, Vector2(0, 0), Vector2(ln, 0), Vector2(ln, 2.2), Vector2(0, 2.2))
+		var k := 0.0
+		while k <= ln + 0.01:
+			var p := a + dir * k
+			B.box("hmetal", p.x - 0.04, p.x + 0.04, y, y + 2.35, p.z - 0.04, p.z + 0.04)
+			k += 3.0
+		B.box("hmetal", minf(a.x, b.x) - 0.03, maxf(a.x, b.x) + 0.03, y + 2.2, y + 2.26, minf(a.z, b.z) - 0.03, maxf(a.z, b.z) + 0.03)
+	# containers: 12.2 x 2.44 x 2.6, some stacked
+	var cz := z0 + 2.0
+	while cz + 2.5 < z1 - 2.0:
+		if rng.randf() < 0.75:
+			var cx := x0 + rng.randf_range(0.5, 2.5)
+			var stack := 1 + int(rng.randf() < 0.4)
+			for s in stack:
+				var col: Color = CONTAINERS[rng.randi() % CONTAINERS.size()]
+				var sx := rng.randf_range(-0.4, 0.4)
+				B.box("container", cx + sx, cx + sx + 12.2, y + s * 2.6, y + (s + 1) * 2.6, cz, cz + 2.44, col)
+				# door bars on the end
+				for bz in [cz + 0.5, cz + 0.9, cz + 1.55, cz + 1.95]:
+					B.box("hmetal", cx + sx + 12.2, cx + sx + 12.24, y + s * 2.6 + 0.1, y + (s + 1) * 2.6 - 0.1, bz - 0.025, bz + 0.025)
+			_box_col(body, cx - 0.4, cx + 12.6, 0, y + stack * 2.6, cz, cz + 2.44)
+		cz += 3.2
+	# pallets
+	for i in 6:
+		var px := rng.randf_range(x0 + 15, x1 - 3)
+		var pz := rng.randf_range(z0 + 2, z1 - 3)
+		for l in rng.randi_range(1, 4):
+			B.box("tank", px, px + 1.2, y + l * 0.15 - 0.15, y + l * 0.15 - 0.02, pz, pz + 0.8)
+
+var _hstyle := {}
+
 ## Detailed House (see house.gd) with a collision box.
 func _house(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: float, z1: float, front_z: float, rich: bool) -> void:
 	var st := House.random_style(rng, style)
@@ -336,6 +404,7 @@ func _house(B: MeshBuilder, body: StaticBody3D, x0: float, x1: float, z0: float,
 		st.wh = 1.7
 	House.build(B, x0, x1, z0, z1, front_z, st, rng)
 	_box_col(body, x0, x1, 0, CURB + House.PLINTH + st.storeys * House.STOREY, z0, z1)
+	_hstyle = st
 
 ## Entrance steps, garage + driveway, front path, hedge with a gap, chimney, mailbox, optional back-yard pool.
 ## f = -1: the house faces -z (street at z = street_z), f = +1: faces +z.
@@ -358,8 +427,9 @@ func _house_extras(B: MeshBuilder, body: StaticBody3D, cx: float, cz: float, w: 
 	var has_garage := absf((gx0 + gx1) / 2 - cx) + 2.3 < plot_w / 2 - 0.3
 	if has_garage:
 		var gz: Array = [minf(front, front - f * 6.5), maxf(front, front - f * 6.5)]
-		B.walls("trim", gx0, gx1, y, y + 3.0, gz[0], gz[1])
-		B.top("roof", gx0, gx1, y + 3.0, gz[0], gz[1])
+		B.walls(_hstyle.get("wall", "trim"), gx0, gx1, y, y + 3.0, gz[0], gz[1], _hstyle.get("paint", Color.WHITE))
+		B.top("roof", gx0 - 0.2, gx1 + 0.2, y + 3.25, gz[0] - 0.2, gz[1] + 0.2)
+		B.walls("htrim", gx0 - 0.2, gx1 + 0.2, y + 3.0, y + 3.25, gz[0] - 0.2, gz[1] + 0.2)
 		var gd: Array = z_out.call(-0.02, 0.05)
 		B.box("garage", gx0 + 0.4, gx1 - 0.4, y, y + 2.4, gd[0], gd[1])
 		B.top("lot", gx0 + 0.3, gx1 - 0.3, y + 0.008, path_z[0], path_z[1])
@@ -501,8 +571,13 @@ func _block(bx: int, bz: int) -> void:
 				_tree_xf.append(_tree_at(cx - w / 2 - 4, cz + 3))
 		"industrial":
 			B.top("lot", ix0, ix1, CURB + 0.004, iz0, iz1)
-			_building(B, body, ix0 + 2, ix1 - 2, iz0 + 2, iz0 + 30, rng.randf_range(8, 13), "metal", false)
-			_building(B, body, ix0 + 2, ix0 + 30, iz1 - 26, iz1 - 2, rng.randf_range(7, 11), "metal", false)
+			var h1 := rng.randf_range(8, 13)
+			House.warehouse(B, ix0 + 2, ix1 - 2, iz0 + 2, iz0 + 30, h1, iz1, rng)
+			_box_col(body, ix0 + 2, ix1 - 2, 0, CURB + h1, iz0 + 2, iz0 + 30)
+			var h2 := rng.randf_range(7, 11)
+			House.warehouse(B, ix0 + 2, ix0 + 30, iz1 - 26, iz1 - 2, h2, iz0, rng)
+			_box_col(body, ix0 + 2, ix0 + 30, 0, CURB + h2, iz1 - 26, iz1 - 2)
+			_yard(B, body, ix0 + 34, ix1 - 1, iz0 + 38, iz1 - 1)
 		"park":
 			B.top("lawn", ix0 - 3, ix1 + 3, CURB + 0.004, iz0 - 3, iz1 + 3)
 			for i in 40:

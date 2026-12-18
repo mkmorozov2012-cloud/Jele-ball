@@ -7,6 +7,9 @@ uniform sampler2D orm : hint_default_white, filter_linear_mipmap_anisotropic, re
 uniform float metres = 2.0;
 uniform float paint = 0.0;
 uniform float gain = 1.0;
+uniform float desat = 0.0;
+uniform vec3 streak_col : source_color = vec3(0.0);
+uniform float streak_amt = 0.16;
 uniform bool swap = false;   // texture has vertical boards; turn them horizontal
 
 varying float ly;
@@ -26,12 +29,15 @@ void vertex() {
 void fragment() {
 	vec2 uv = vec2(UV.x, -UV.y) / metres;
 	if (swap) uv = uv.yx;
-	vec3 a = min(texture(alb, uv).rgb * gain, vec3(1.0));
+	vec3 a = texture(alb, uv).rgb;
+	a = mix(a, vec3(dot(a, vec3(0.3, 0.59, 0.11))), desat);
+	a = min(a * gain, vec3(1.0));
 	a = mix(a, a * COLOR.rgb * 1.08, paint);
 	float dirt = (1.0 - smoothstep(0.5, 1.7, ly)) * (0.5 + 0.5 * vn(UV * vec2(1.5, 3.0)));
 	float st = smoothstep(0.55, 0.95, vn(vec2(UV.x * 2.2, ly * 0.2))) * (0.35 + 0.65 * vn(vec2(UV.x * 11.0, ly * 0.8)));
 	st *= smoothstep(0.8, 2.5, ly);
-	a *= 1.0 - 0.4 * dirt - 0.16 * st;
+	a *= 1.0 - 0.4 * dirt;
+	a = mix(a, streak_col, st * streak_amt);
 	a = mix(a, a * vec3(0.9, 0.82, 0.68), dirt * 0.6);
 	ALBEDO = a;
 	vec3 o = texture(orm, uv).rgb;
