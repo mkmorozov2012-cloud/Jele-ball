@@ -13,15 +13,19 @@ var hud := Hud.new()
 var cars: Array[Car] = []
 var aircraft: Array[Aircraft] = []
 var traffic := Traffic.new()
+var sfx := Sfx.new()
+var combat := Combat.new()
+var police := Police.new()
+var game := Game.new()
 var crowd := Crowd.new()
 var _frame := 0
-var _args := {}
+var args := {}
 
 func _ready() -> void:
 	Controls.setup()
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=", true, 1)
-		_args[kv[0]] = kv[1] if kv.size() > 1 else ""
+		args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	add_child(sky)
 	for t in towns:
 		terrain.towns.append([t.origin.x, t.origin.z, t.half])
@@ -48,50 +52,61 @@ func _ready() -> void:
 	traffic.setup(towns, player)
 	add_child(crowd)
 	crowd.setup(towns, player, traffic)
+	add_child(sfx)
+	combat.main = self
+	add_child(combat)
+	police.main = self
+	add_child(police)
+	player.terrain = terrain
+	crowd.hit_by_car.connect(func(at): on_crime("hit", at))
+	game.setup.call_deferred(self)
+	add_child(game)
 	_spawn_cars()
 	_spawn_aircraft()
-	if _args.has("skyE"):
-		sky.sky_mat.energy_multiplier = float(_args.skyE)
-	if _args.has("amb"):
-		sky.env.ambient_light_energy = float(_args.amb)
-		sky.amb_override = float(_args.amb)
-	if _args.has("nossr"):
+	if args.has("skyE"):
+		sky.sky_mat.energy_multiplier = float(args.skyE)
+	if args.has("amb"):
+		sky.env.ambient_light_energy = float(args.amb)
+		sky.amb_override = float(args.amb)
+	if args.has("nossr"):
 		sky.env.ssr_enabled = false
-	if _args.has("nosdfgi"):
+	if args.has("nosdfgi"):
 		sky.env.sdfgi_enabled = false
-	if _args.has("time"):
-		sky.time = float(_args.time)
-	if _args.has("shot"):
+	if args.has("time"):
+		sky.time = float(args.time)
+	if args.has("shot"):
 		sky.running = false
-		if _args.has("view"):
-			var v: PackedStringArray = _args.view.split(",")
+		if args.has("view"):
+			var v: PackedStringArray = args.view.split(",")
 			player.global_position = Vector3(float(v[0]), maxf(terrain.height(float(v[0]), float(v[1])), 0.0) + City.CURB + 0.3, float(v[1]))
 			rig.yaw = float(v[2])
 			rig.pitch = float(v[3])
 			player.facing = rig.yaw + PI
-		if _args.has("cam"): # free camera for overview shots: x,y,z,yaw,pitch
-			var v: PackedStringArray = _args.cam.split(",")
+		if args.has("cam"): # free camera for overview shots: x,y,z,yaw,pitch
+			var v: PackedStringArray = args.cam.split(",")
 			var cam := Camera3D.new()
 			cam.far = 9000
 			add_child(cam)
 			cam.global_position = Vector3(float(v[0]), float(v[1]), float(v[2]))
 			cam.rotation = Vector3(float(v[4]), float(v[3]), 0)
 			cam.make_current()
-		if _args.has("pilot"):
+		if args.has("pilot"):
 			var a: Aircraft = null
 			for x in aircraft:
-				if x.kind == _args.pilot:
+				if x.kind == args.pilot:
 					a = x
 					break
 			player.global_position = a.global_position + Vector3(3, 0, 0)
 			_enter(a)
 			Input.action_press("run")
-		if _args.has("drive"):
+		if args.has("drive"):
 			var c := _nearest_car(1e9)
 			_enter(c)
 			Input.action_press("forward")
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if args.has("test"):
+		_autotest.call_deferred()
 	hud.show_toast("Добро пожаловать в NOVOGRAD. Подойдите к машине и нажмите F.", 6)
 
 func _spawn_cars() -> void:
@@ -157,6 +172,23 @@ func _enter(c) -> void:
 		rig.yaw = atan2(-c.global_basis.z.x, -c.global_basis.z.z) + PI
 
 ## Pull the driver out of an AI car: it becomes a real drivable car.
+func on_crime(kind: String, at: Vector3) -> void:
+	police.crime(kind, at)
+
+func arrest() -> void:
+	game.arrested()
+
+func force_exit() -> void:
+	if player.vehicle:
+		_exit_car()
+
+func spawn_car_at(t: String, at: Vector3) -> void:
+	var c := Car.new()
+	c.setup(t, Car.COLORS[randi() % Car.COLORS.size()])
+	add_child(c)
+	c.global_position = at
+	cars.append(c)
+
 func _steal(tc: Traffic.TCar) -> void:
 	if not tc:
 		return
@@ -169,6 +201,8 @@ func _steal(tc: Traffic.TCar) -> void:
 	cars.append(c)
 	_enter(c)
 	crowd.alarm(xf.origin, 25.0)
+	if randf() < 0.5:
+		on_crime("steal", xf.origin)
 	hud.show_toast("Угнано: " + Car.SPECS[tc.type].name, 3)
 
 func _exit_car() -> void:
@@ -195,6 +229,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				_enter(c)
 			else:
 				_steal(traffic.nearest(player.global_position, 5.0))
+	elif e.is_action_pressed("save"):
+		game.save_game()
 	elif e.is_action_pressed("menu"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	elif e is InputEventMouseButton and e.pressed:
@@ -208,13 +244,16 @@ func _process(_dt: float) -> void:
 		dn = t.district_at(at)
 		if dn != "":
 			break
+	hud.update_map(at, rig.yaw, game.target() if game.mission else null)
+	if player.health <= 0.0 and not hud.big.visible:
+		hud.show_big("ВЫ ПОГИБЛИ", 3.0, Color(1, 0.25, 0.25))
 	hud.district.text = Terrain.STATES[Terrain.state_index(at.x)] + ("  ·  " + dn if dn != "" else "")
 	hud.clock.text = "%02d:%02d" % [int(sky.time), int(fmod(sky.time, 1.0) * 60)]
 	hud.speed.text = ("%d км/ч" % int(player.vehicle.speed_kmh())) if player.vehicle else ""
 	if player.vehicle is Aircraft:
 		var a: Aircraft = player.vehicle
 		hud.speed.text = "%d км/ч   высота %d м   %s %d%%" % [int(a.speed_kmh()), int(a.global_position.y - maxf(terrain.height(a.global_position.x, a.global_position.z), Terrain.WATER_Y)), "газ" if a.kind == "plane" else "ротор", int(a.throttle * 100)]
-	if _args.has("debug") and Engine.get_process_frames() == 10:
+	if args.has("debug") and Engine.get_process_frames() == 10:
 		var aabb := AABB()
 		for mi in player.model.find_children("*", "MeshInstance3D", true, false):
 			aabb = aabb.merge(mi.global_transform * mi.get_aabb())
@@ -223,7 +262,7 @@ func _process(_dt: float) -> void:
 		print("sun dir ", -sky.sun.global_basis.z, " energy ", sky.sun.light_energy)
 		print("car0 ", cars[0].global_position, " ", cars[0].type)
 		get_tree().quit()
-	if _args.has("pilot") and player.vehicle is Aircraft:
+	if args.has("pilot") and player.vehicle is Aircraft:
 		var pf := Engine.get_physics_frames()
 		var a: Aircraft = player.vehicle
 		if a.kind == "plane":
@@ -234,13 +273,80 @@ func _process(_dt: float) -> void:
 			if pf == 400: Input.action_release("run"); Input.action_press("forward")
 		if pf % 150 == 0:
 			print("pilot pf=", pf, " pos=", a.global_position.snapped(Vector3.ONE * 0.1), " v=", int(a.speed_kmh()), " pitch=", snappedf(a.pitch, 0.01), " crashed=", a.crashed, " floor=", a.is_on_floor())
-	if _args.has("shot"):
+	if args.has("shot"):
 		_frame += 1
-		var frames: PackedStringArray = _args.get("frames", "40").split(",")
+		var frames: PackedStringArray = args.get("frames", "40").split(",")
 		if str(_frame) in frames:
-			var path: String = _args.shot if frames.size() == 1 else _args.shot.replace(".png", "_%d.png" % _frame)
+			var path: String = args.shot if frames.size() == 1 else args.shot.replace(".png", "_%d.png" % _frame)
 			if DisplayServer.get_name() != "headless":
 				get_viewport().get_texture().get_image().save_png(path)
 			print("shot saved ", path, " phys=", Engine.get_physics_frames(), " traffic=", traffic.cars.size(), " peds=", crowd.peds.size(), " car_speed=", player.vehicle.speed_kmh() if player.vehicle else -1.0, " pos=", at)
 			if str(_frame) == frames[-1]:
 				get_tree().quit()
+
+# ------------------------------------------------------------------------------- headless gameplay test
+func _aim_at(t: Vector3) -> void:
+	for k in 3:
+		var d := t - rig.cam.global_position
+		rig.yaw = atan2(-d.x, -d.z)
+		rig.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		rig.idle = 0.0
+		await get_tree().process_frame
+
+func _wait(s: float) -> void:
+	await get_tree().create_timer(s).timeout
+
+func _autotest() -> void:
+	await _wait(3.0)
+	print("T start peds=", crowd.peds.size(), " traffic=", traffic.cars.size(), " money=", game.money)
+	# shoot the nearest pedestrian
+	var best = null
+	for pe in crowd.peds:
+		if best == null or pe.root.global_position.distance_to(player.global_position) < best.root.global_position.distance_to(player.global_position):
+			best = pe
+	await _aim_at(best.root.global_position + Vector3(0, 1.1, 0))
+	for k in 3:
+		await _aim_at(best.root.global_position + Vector3(0, 1.1, 0))
+		Input.action_press("fire")
+		await _wait(0.05)
+		Input.action_release("fire")
+		await _wait(0.3)
+	await _wait(0.5)
+	var down := crowd.peds.filter(func(p): return p.mode == "down").size()
+	print("T shot: ped dist=", snappedf(best.root.global_position.distance_to(player.global_position), 0.1), " down=", down, " stars=", police.stars, " ammo=", combat.ammo_text())
+	for k in 3:
+		await _wait(8.0)
+		print("T police: cars=", police.cars.size(), " cops=", police.cops.size(), " health=", player.health, " stars=", police.stars, " nearest car=", int(police.cars.map(func(c): return c.global_position.distance_to(player.global_position)).min() if police.cars.size() > 0 else -1))
+	print("T police: cars=", police.cars.size(), " cops=", police.cops.size(), " health=", player.health, " stars=", police.stars)
+	police.clear()
+	player.health = 100.0
+	# casino, fishing
+	player.global_position = Vector3(0, 0.4, 1056)
+	await _wait(0.5)
+	var m0: int = game.money
+	for p in game.places:
+		if p.kind == "casino":
+			game._use(p, player)
+	print("T casino: money ", m0, " -> ", game.money)
+	player.global_position = Vector3(3300, 0.8, 700)
+	await _wait(0.5)
+	for p in game.places:
+		if p.kind == "fish":
+			game._use(p, player)
+	await _wait(8.0)
+	print("T fish: caught=", game.fish, " money=", game.money)
+	# ski from the top of the lift
+	for p in game.places:
+		if p.kind == "lift":
+			player.global_position = p.pos + Vector3(0, 0.3, 0)
+			await _wait(0.3)
+			game._use(p, player)
+	var top := player.global_position
+	await _wait(12.0)
+	print("T ski: from ", top.snapped(Vector3.ONE), " to ", player.global_position.snapped(Vector3.ONE), " v=", snappedf(player.velocity.length(), 0.1), " skiing=", player.skiing)
+	# mission start + save
+	game._start_mission(4)
+	print("T mission: ", game.mission.name if game.mission else "none", " objective=", hud.objective.text)
+	game.save_game()
+	print("T saved: ", FileAccess.file_exists(Game.SAVE))
+	get_tree().quit()

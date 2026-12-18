@@ -9,12 +9,12 @@ const ROAD := 16.0
 const CURB := 0.15
 const SIDEWALK := 4.0
 const RING := 1250.0  # ring highway around the city
-const SPECIAL := {"10,11": "plaza", "6,6": "park", "15,15": "park", "11,3": "park", "4,12": "park", "17,7": "park",
+const SPECIAL := {"10,11": "bank", "6,6": "park", "15,15": "park", "11,3": "park", "4,12": "park", "17,7": "park",
 	"8,18": "park", "19,13": "park", "2,4": "park", "9,15": "parking", "14,7": "parking", "5,9": "parking", "16,17": "parking"}
 const CLUBS := ["ПУЛЬС", "НЕОН", "ОРБИТА", "ПОЛНОЧЬ", "ВОЛНА", "КОБАЛЬТ", "ЭХО", "МАГНИТ", "ФОКУС", "РИТМ", "ЗЕНИТ", "ЛУНА"]
 const NEON := [Color(1.0, 0.15, 0.6), Color(0.1, 0.8, 1.0), Color(0.7, 0.25, 1.0), Color(1.0, 0.45, 0.1), Color(0.2, 1.0, 0.45)]
 const DISTRICT_NAMES := {"downtown": "Деловой центр", "residential": "Старый город", "rich": "Серебряные холмы",
-	"industrial": "Промзона", "park": "Парк", "parking": "Парковка", "plaza": "Площадь", "nightlife": "Неоновый квартал", "suburbs": "Пригород", "outskirts": "Окраина"}
+	"industrial": "Промзона", "park": "Парк", "parking": "Парковка", "plaza": "Площадь", "nightlife": "Неоновый квартал", "bank": "Банковская площадь", "suburbs": "Пригород", "outskirts": "Окраина"}
 
 var rng := RandomNumberGenerator.new()
 var mats := {}
@@ -23,6 +23,8 @@ var blocks: Array = []           # {x0,x1,z0,z1,kind}
 var _light_xf: Array[Transform3D] = []
 var _tree_xf: Array[Transform3D] = []
 var lamp_points: Array[Vector3] = [] # lamp heads, for night lights
+var club_points: Array = []          # [door position, name]
+var bank_door := Vector3.ZERO
 
 var origin := Vector3.ZERO
 var grid := 22
@@ -291,6 +293,16 @@ func _block(bx: int, bz: int) -> void:
 			B.top("lot", ix0 - 2, ix1 + 2, CURB + 0.004, iz0 - 2, iz1 + 2)
 			for i in 6:
 				car_spots.append([Vector3(rng.randf_range(ix0 + 4, ix1 - 4), CURB, rng.randf_range(iz0 + 4, iz1 - 4)), rng.randf() * TAU])
+		"bank":
+			# stone hall with a portico on the south side
+			B.top("plaza", ix0, ix1, CURB + 0.004, iz0, iz1)
+			_building(B, body, ix0 + 10, ix1 - 10, iz0 + 8, iz1 - 14, 18.0, "beige", true)
+			for k in 8:
+				var cx := ix0 + 13 + k * (ix1 - ix0 - 26) / 7.0
+				B.box("trim", cx - 0.6, cx + 0.6, CURB, CURB + 16.0, iz1 - 13.0, iz1 - 11.8)
+			B.box("trim", ix0 + 10, ix1 - 10, CURB + 16.0, CURB + 18.6, iz1 - 14.0, iz1 - 11.0)
+			bank_door = Vector3((ix0 + ix1) / 2, CURB, iz1 - 8.0)
+			Landmarks.neon_sign(self, "НОВОГРАДСКИЙ БАНК", Vector3((ix0 + ix1) / 2, CURB + 17.3, iz1 - 10.9), 0.0, Color(1.0, 0.85, 0.5) * 0.3, 0.02)
 		"plaza":
 			B.top("plaza", ix0, ix1, CURB + 0.004, iz0, iz1)
 			for i in 12:
@@ -386,6 +398,7 @@ func _club(at: Vector3, rot: float) -> void:
 	door.material_override = dmat
 	door.position = Vector3(0, CURB + 1.5, 0.05)
 	root.add_child(door)
+	club_points.append([root.transform * Vector3(0, CURB, 2.5), sign.text])
 	var lt := OmniLight3D.new()
 	lt.light_color = col
 	lt.light_energy = 3.0

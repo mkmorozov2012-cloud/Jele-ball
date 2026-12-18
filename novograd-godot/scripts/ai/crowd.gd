@@ -85,6 +85,39 @@ func _spawn() -> void:
 	pe.target = c
 	peds.append(pe)
 
+signal hit_by_car(at: Vector3)
+signal killed(at: Vector3)
+
+## Knock a pedestrian down (shot or run over); it lies there and despawns later.
+func knock(pe: Ped, push := Vector3.ZERO) -> void:
+	if pe.mode == "down":
+		return
+	pe.mode = "down"
+	pe.t = 0.0
+	pe.anim.stop()
+	pe.root.global_position += push
+	var tw := create_tween()
+	tw.tween_property(pe.root, "rotation:x", -PI / 2, 0.35)
+	tw.parallel().tween_property(pe.root, "position:y", pe.root.position.y + 0.25, 0.35)
+	alarm(pe.root.global_position, 40.0)
+	killed.emit(pe.root.global_position)
+
+## First standing pedestrian hit by the segment a->b (capsule test).
+func ray_hit(a: Vector3, b: Vector3) -> Ped:
+	var best: Ped = null
+	var bd := 1e9
+	for pe in peds:
+		if pe.mode == "down":
+			continue
+		var p := pe.root.global_position
+		var cp := Geometry3D.get_closest_points_between_segments(a, b, p + Vector3(0, 0.3, 0), p + Vector3(0, 1.6, 0))
+		if cp[0].distance_to(cp[1]) < 0.38:
+			var d := a.distance_to(cp[0])
+			if d < bd:
+				bd = d
+				best = pe
+	return best
+
 func _focus() -> Vector3:
 	return player.vehicle.global_position if player.vehicle else player.global_position
 
@@ -114,15 +147,8 @@ func _process(dt: float) -> void:
 			continue
 		# run over by the player's car
 		if player.vehicle and pe.mode != "down" and car_v.length() > 4.0 and Vector2(pos.x - p.x, pos.z - p.z).length() < 2.0:
-			pe.mode = "down"
-			pe.t = 0.0
-			pe.anim.stop()
-			var push: Vector3 = car_v.normalized()
-			pe.root.global_position += push * 2.0
-			var tw := create_tween()
-			tw.tween_property(pe.root, "rotation:x", -PI / 2, 0.35)
-			alarm(pos, 30.0)
-			pe.mode = "down"
+			knock(pe, car_v.normalized() * 2.0)
+			hit_by_car.emit(pos)
 		_step(pe, pos, dt)
 		i += 1
 

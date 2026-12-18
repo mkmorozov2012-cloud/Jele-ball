@@ -9,6 +9,8 @@ var B := MeshBuilder.new()
 var body := StaticBody3D.new()
 ## Hangar spots for aircraft: [Vector3, heading]
 var plane_spots: Array = []
+var lift_bottom := Vector3.ZERO
+var lift_top := Vector3.ZERO
 
 ## Called before terrain.build(): flat zones and roads.
 func plan(t: Terrain) -> void:
@@ -136,6 +138,7 @@ func _ski(at: Vector3) -> void:
 	pole.bottom_radius = 0.35
 	pole.height = 12.0
 	var cable_pts: Array[Vector3] = []
+	lift_bottom = at + Vector3(0, 0, 13)
 	var z := at.z - 40.0
 	while z > -1850.0:
 		var x := at.x - 20.0
@@ -146,6 +149,8 @@ func _ski(at: Vector3) -> void:
 		add_child(mi)
 		cable_pts.append(Vector3(x, y + 12.0, z))
 		z -= 120.0
+	lift_top = cable_pts[-1] + Vector3(6, -11.5, 0)
+	lift_top.y = terrain.height(lift_top.x, lift_top.z) + 0.5
 	var steel := StandardMaterial3D.new()
 	steel.albedo_color = Color(0.15, 0.15, 0.16)
 	steel.metallic = 0.8

@@ -20,6 +20,27 @@ var type := "orion"
 var spec: Dictionary
 var driven := false
 var _steer := 0.0
+var ai := false              # police chase driver
+var ai_target := Vector3.ZERO
+var crew := 0
+var siren := false:
+	set(v):
+		siren = v
+		if v and not _bar:
+			_bar = [OmniLight3D.new(), OmniLight3D.new()]
+			for k in 2:
+				_bar[k].light_color = Color(1, 0.1, 0.1) if k == 0 else Color(0.1, 0.3, 1)
+				_bar[k].omni_range = 9.0
+				_bar[k].position = Vector3(0.5 if k == 0 else -0.5, spec.H + 0.2, 0)
+				add_child(_bar[k])
+			_snd = Sfx.make_loop(self, "siren", -4.0)
+			_snd.play()
+var _bar = null
+var _snd: AudioStreamPlayer3D
+var _stuck := 0.0
+var _rev := 0.0
+var _t := 0.0
+var hp := 100.0
 
 func setup(t: String, paint: Color) -> void:
 	type = t
@@ -85,6 +106,24 @@ func _physics_process(dt: float) -> void:
 		thr = Input.get_action_strength("forward") - Input.get_action_strength("back")
 		st = Input.get_action_strength("left") - Input.get_action_strength("right")
 		hand = Input.is_action_pressed("jump")
+	elif ai:
+		var local := global_basis.inverse() * (ai_target - global_position)
+		var ang := atan2(local.x, local.z)
+		var d := local.length()
+		st = clampf(ang * 2.0, -1.0, 1.0)
+		thr = 1.0 if d > 30.0 else clampf(d / 30.0, 0.0, 1.0) * 0.6
+		if absf(ang) > 2.0 and d < 40.0:
+			thr = -1.0
+			st = -st
+		# unstick: back up for a moment when blocked
+		_stuck = _stuck + dt if linear_velocity.length() < 1.0 and d > 20.0 else 0.0
+		if _stuck > 2.0:
+			_rev = 1.5
+			_stuck = 0.0
+		if _rev > 0.0:
+			_rev -= dt
+			thr = -1.0
+			st = -st
 	var fwd_speed := linear_velocity.dot(global_basis.z)
 	# reverse only once (nearly) stopped; otherwise "back" brakes
 	if thr < 0 and fwd_speed > 1.0:
@@ -100,7 +139,12 @@ func _physics_process(dt: float) -> void:
 	var lim: float = spec.steer * (1.0 - 0.6 * clampf(absf(fwd_speed) / 40.0, 0, 1))
 	_steer = move_toward(_steer, st * lim, dt * 2.5)
 	steering = _steer
-	brake = brk + (spec.mass * 0.02 if hand else 0.0) + (0.0 if driven else spec.mass * 0.01)
+	brake = brk + (spec.mass * 0.02 if hand else 0.0) + (0.0 if driven or ai else spec.mass * 0.01)
+	if _bar:
+		_t += dt
+		var on := fmod(_t, 0.5) < 0.25
+		_bar[0].light_energy = 5.0 if on and siren else 0.0
+		_bar[1].light_energy = 5.0 if not on and siren else 0.0
 	for w in get_children():
 		if w is VehicleWheel3D and hand and w.name.begins_with("Wheel_R"):
 			w.wheel_friction_slip = 1.1
